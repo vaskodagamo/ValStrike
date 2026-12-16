@@ -29,9 +29,9 @@ AVSPracticeBot::AVSPracticeBot()
     SetNetUpdateFrequency(30);
 }
 
-void AVSPracticeBot::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void AVSPracticeBot::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AVSPracticeBot, Intent);
 }
 
