@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a Development editor server, two persistent clients and a late-join probe.
+"""Run a Development editor server with the standard smoke or a full 2v2.
 
 Build the Editor target first, then wrap this entire runner with with_ue_slot.py.
 The native harness must atomically publish each role.json and remain alive until
@@ -46,6 +46,14 @@ REQUIRED_CHECKS = {
     "driver": CLIENT_CHECKS,
     "observer": CLIENT_CHECKS,
 }
+FULL_ROLES = ("server", "driver", "observer", "wing", "anchor")
+FULL_COMMON = ("rounds", "results", "fresh_pawns", "rematch", "recovered")
+FULL_CHECKS = {
+    "server": FULL_COMMON + ("full_roster", "real_elimination", "reload", "moving_action",
+                             "cancel_action", "disconnect_drop", "retrieval", "late_spectator"),
+    **{role: FULL_COMMON + ("identity", "objective", "remote_motion", "interaction_filter")
+       for role in FULL_ROLES[1:]},
+}
 SPECTATE_ROLES = ("driver", "observer")
 SPECTATE_MARKER = "VSSPECTATE "
 SPECTATE_EVENTS = ("start", "cycle", "stop")
@@ -81,7 +89,12 @@ def arguments(argv=None):
     parser.add_argument("--port", type=match_port, default=7831)
     parser.add_argument("--timeout", type=timeout_seconds, default=240.0)
     parser.add_argument("--rendered", action="store_true", help="render client windows; server stays headless")
-    return parser.parse_args(argv)
+    parser.add_argument("--two-vs-two", action="store_true", help="four full clients, halftime, rematch and rejoin")
+    parser.add_argument("--render-driver", action="store_true", help="one uncapped 720p client for the 2v2, with samples and captures")
+    args = parser.parse_args(argv)
+    if args.render_driver and (not args.two_vs_two or args.rendered):
+        parser.error("--render-driver requires --two-vs-two and excludes --rendered")
+    return args
 
 
 def reject_nonfinite(value):
@@ -117,10 +130,11 @@ def load_report(path):
 
 def evaluate(reports, required_checks=None):
     required = REQUIRED_CHECKS if required_checks is None else required_checks
-    if not isinstance(reports, dict) or set(reports) != set(ROLES) or set(required) != set(ROLES):
-        raise RuntimeError("Evidence must contain exactly server, driver and observer roles")
+    roles = FULL_ROLES if required is FULL_CHECKS else ROLES
+    if not isinstance(reports, dict) or set(reports) != set(roles) or set(required) != set(roles):
+        raise RuntimeError(f"Evidence must contain exactly these roles: {', '.join(roles)}")
     checks = []
-    for role in ROLES:
+    for role in roles:
         report = reports[role]
         if not isinstance(report, dict):
             raise RuntimeError(f"Missing or invalid {role} report")
@@ -151,6 +165,27 @@ def evaluate(reports, required_checks=None):
         missing = set(required[role]) - names
         if missing:
             raise RuntimeError(f"Missing required {role} checks: {', '.join(sorted(missing))}")
+    return checks
+
+
+def evaluate_full(reports):
+    checks = evaluate(reports, FULL_CHECKS)
+    values = {role: {item["name"]: item["detail"] for item in report["checks"]}
+              for role, report in reports.items()}
+    identities = [IDENTITY.fullmatch(str(values[role]["identity"])) for role in FULL_ROLES[1:]]
+    if (not all(identities) or sorted(int(m[1]) for m in identities) != [1, 1, 2, 2]
+            or len({int(m[2]) for m in identities if int(m[2]) > 0}) != 4):
+        raise RuntimeError("Expected four distinct client connections and two players on each team")
+    rounds = values["server"]["rounds"]
+    if not isinstance(rounds, str) or not re.fullmatch(r"[1-9][0-9]*(?:,[1-9][0-9]*){5}", rounds) or len(set(rounds.split(","))) != 6:
+        raise RuntimeError("Expected six distinct round IDs")
+    for role in FULL_ROLES[1:]:
+        for key in ("rounds", "results", "rematch", "recovered"):
+            if values[role][key] != values["server"][key]:
+                raise RuntimeError(f"{role} disagrees with server on {key}")
+    for event in ("hit_feedback", "death_view", "rejoined", "client_reload"):
+        if not any(event in values[role] for role in FULL_ROLES[1:]):
+            raise RuntimeError(f"No client reported {event}")
     return checks
 
 
@@ -306,8 +341,8 @@ def evaluate_spectate(reports, logs, server_log=None):
     return checks
 
 
-def launch_command(executable, project, output, role, port, rendered=False):
-    if role not in LAUNCH_ROLES + (MATE_ROLE,):
+def launch_command(executable, project, output, role, port, rendered=False, full=False, render_driver=False):
+    if role not in (FULL_ROLES if full else LAUNCH_ROLES + (MATE_ROLE,)):
         raise ValueError(f"Unknown match role: {role}")
     port = match_port(port)
     destination = f"{MAP}?game={MODE}" if role == "server" else f"127.0.0.1:{port}?Name=VSMatch{role.title()}"
@@ -315,7 +350,15 @@ def launch_command(executable, project, output, role, port, rendered=False):
                "-server" if role == "server" else "-game", "-nosound", "-unattended",
                f"-VSMatchSmoke={role}", f"-VSMatchOutput={output / (role + '.json')}",
                f"-abslog={output / (role + '.log')}", "-ExecCmds=t.MaxFPS 60"]
-    if role == "server" or not rendered:
+    if full:
+        command += ["-VSMatch2v2", f"-VSReturnPort={port}"]
+        if role == "server":
+            command.append("-VSMatchMinimum=2")
+    if render_driver and full and role == "driver":
+        command.remove("-ExecCmds=t.MaxFPS 60")
+        command += ["-windowed", "-ResX=1280", "-ResY=720", "-VSMatchCapture",
+                    "-ExecCmds=t.MaxFPS 0,r.VSync 0,r.ScreenPercentage 100,r.DynamicRes.OperationMode 0,r.AntiAliasingMethod 2"]
+    elif role == "server" or not rendered:
         command.append("-nullrhi")
     else:
         command += ["-windowed", "-ResX=960", "-ResY=540"]
@@ -419,7 +462,9 @@ def main(argv=None):
     metadata = evidence_metadata(root)
     build = json.loads((engine / "Build/Build.version").read_text())
     processes, streams, commands = {}, [], {}
-    reports = {role: None for role in ROLES}
+    roles = FULL_ROLES if args.two_vs_two else ROLES
+    validate = evaluate_full if args.two_vs_two else evaluate
+    reports = {role: None for role in roles}
     before_cleanup, cleanup_exit = {}, {}
     interrupted = None
     late_teardown_requested = False
@@ -439,7 +484,7 @@ def main(argv=None):
         check_processes_running(processes, late_teardown_requested)
 
     def launch(role):
-        command = launch_command(executable, project, output, role, args.port, args.rendered)
+        command = launch_command(executable, project, output, role, args.port, args.rendered, args.two_vs_two, args.render_driver)
         commands[role] = command
         stream = (output / f"{role}.stdout.log").open("w")
         streams.append(stream)
@@ -482,17 +527,21 @@ def main(argv=None):
             time.sleep(0.2)
         launch("observer")
         launch("driver")
+        if args.two_vs_two:
+            launch("wing")
+            launch("anchor")
         print(f"Match smoke running; evidence: {output}", flush=True)
         while True:
             healthy()  # Check exit status even when a completed report exists.
             if time.monotonic() - began >= args.timeout:
-                raise RuntimeError("Timed out before all three roles completed")
-            update_late_client()
+                raise RuntimeError(f"Timed out before all {len(roles)} roles completed")
+            if not args.two_vs_two:
+                update_late_client()
             healthy()
-            reports = {role: load_report(output / f"{role}.json") for role in ROLES}
+            reports = {role: load_report(output / f"{role}.json") for role in roles}
             if all(report is not None for report in reports.values()):
-                evaluate(reports)
-                if not late_teardown_complete:
+                validate(reports)
+                if not args.two_vs_two and not late_teardown_complete:
                     raise RuntimeError("Completed reports lack a real requested late-client join and disconnect")
                 healthy()
                 break
@@ -521,12 +570,13 @@ def main(argv=None):
     spectate = []
     after = None
     try:
-        reports = {role: load_report(output / f"{role}.json") for role in ROLES}
-        checks = evaluate(reports)
+        reports = {role: load_report(output / f"{role}.json") for role in roles}
+        checks = validate(reports)
         logs = {role: (output / f"{role}.log").read_text(errors="replace") if (output / f"{role}.log").is_file() else None
                 for role in SPECTATE_ROLES}
         server_text = (output / "server.log").read_text(errors="replace") if (output / "server.log").is_file() else None
-        spectate = evaluate_spectate(reports, logs, server_text)
+        if not args.two_vs_two:
+            spectate = evaluate_spectate(reports, logs, server_text)
         after = evidence_metadata(root)
         if any(metadata[key] != after[key] for key in ("source_sha256", "editor_module_sha256", "map_sha256")):
             problem = problem or "Source, Editor module or Site01 map changed during the runtime test"
@@ -537,9 +587,12 @@ def main(argv=None):
     result = {
         **metadata, "passed": passed, "error": problem, "engine": str(engine), "engine_build": build,
         "metadata_after": after, "rendered_clients": args.rendered,
-        "conditions": "Local Development editor server, two persistent clients and one requested late-join client; "
-                      "loopback, no audio, no artificial latency/loss; "
-                      + ("rendered clients, headless server" if args.rendered else "null RHI for all roles"),
+        "two_vs_two": args.two_vs_two, "render_driver": args.render_driver,
+        "conditions": "Local Development editor server, "
+                      + ("four clients and a rejoin; " if args.two_vs_two else "two persistent clients and one requested late-join client; ")
+                      + "loopback, no audio, no artificial latency/loss; "
+                      + ("rendered driver only" if args.render_driver else
+                         "rendered clients, headless server" if args.rendered else "null RHI for all roles"),
         "runner_command": [sys.executable, str(Path(__file__).resolve()), *(sys.argv[1:] if argv is None else argv)],
         "commands": commands, "process_pids": {role: process.pid for role, process in processes.items()},
         "exit_before_cleanup": before_cleanup, "exit_after_cleanup": cleanup_exit,

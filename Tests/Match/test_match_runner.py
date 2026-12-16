@@ -45,6 +45,33 @@ class MatchReportTests(unittest.TestCase):
             self.assertIn("replicated_match_complete", match.REQUIRED_CHECKS[role])
             self.assertIn("replicated_rematch", match.REQUIRED_CHECKS[role])
 
+    def test_full_roster_requires_unique_ids_and_agreement_from_all_four_clients(self):
+        reports = {}
+        for index, role in enumerate(match.FULL_ROLES):
+            values = dict.fromkeys(match.FULL_CHECKS[role], "ok")
+            values["rounds"] = "65,129,193,257,321,385"
+            if index:
+                values["identity"] = f"team={1 + index % 2} id={index}"
+            if index == 1:
+                values.update(hit_feedback="ok", death_view="ok", rejoined="ok", client_reload="ok")
+            reports[role] = dict(schema_version=1, role=role, completed=True, error=None,
+                                 checks=[dict(name=name, passed=True, detail=detail) for name, detail in values.items()])
+            command = match.launch_command(Path("/UE"), Path("/Project"), Path("/out"), role, 7832,
+                                           full=True, render_driver=True)
+            self.assertIn("-VSMatch2v2", command)
+            self.assertEqual("-VSMatchMinimum=2" in command, role == "server")
+            self.assertEqual("-nullrhi" in command, role != "driver")
+        self.assertTrue(match.evaluate_full(reports))
+        for name, bad in (("identity", "team=2 id=1"), ("identity", "team=2 id=4"),
+                          ("rounds", "65,129,193,257,321,321"), ("results", "wrong")):
+            copy = deepcopy(reports)
+            next(c for c in copy["anchor"]["checks"] if c["name"] == name)["detail"] = bad
+            with self.subTest(field=name), self.assertRaises(RuntimeError):
+                match.evaluate_full(copy)
+        del reports["wing"]
+        with self.assertRaisesRegex(RuntimeError, "exactly"):
+            match.evaluate_full(reports)
+
     def test_missing_extra_and_absent_roles_fail(self):
         for role, report in (("observer", None), ("server", [])):
             reports = deepcopy(self.reports)

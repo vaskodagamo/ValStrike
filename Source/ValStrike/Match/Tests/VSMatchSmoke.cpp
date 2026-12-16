@@ -22,6 +22,12 @@ void AVSMatchSmokeState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 #include "../VSMatchObjective.h"
 #include "../../VSCharacter.h"
 #include "../../Combat/VSHealthComponent.h"
+#include "../../Combat/VSKnifeComponent.h"
+#include "../../Presentation/VSKnifePresentationComponent.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
 #include "../../Combat/VSRifleComponent.h"
 #include "../../ValStrike.h"
 #include "Engine/World.h"
@@ -44,6 +50,9 @@ public:
     explicit FVSMatchSmoke(FString InRole) : Role(MoveTemp(InRole))
     {
         FParse::Value(FCommandLine::Get(), TEXT("VSMatchOutput="), Output);
+        Full = FParse::Param(FCommandLine::Get(), TEXT("VSMatch2v2"));
+        Capture = FParse::Param(FCommandLine::Get(), TEXT("VSMatchCapture"));
+        FParse::Value(FCommandLine::Get(), TEXT("VSReturnPort="), ReturnPort);
         Delegate = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FVSMatchSmoke::Tick);
         PreDelegate = FWorldDelegates::OnWorldPreActorTick.AddRaw(this, &FVSMatchSmoke::BeforeTick);
     }
@@ -519,9 +528,405 @@ private:
         if (Director->Stage == 0 && S.CurrentPhase == R::Phase::Preparation && S.CompletedRounds == 1) { Stage(Director, 73, Now); }
         if ((Director->Stage == 73 && Time > 2.0) || (Director->Stage == 74 && Time > 1.0)) { Finish(); }
     }
+    // Independent full-roster path. Observe the same replicated view on server
+    // and clients. The runner compares round identities and every award.
+    enum EFullStage : int32
+    {
+        Ready = 0, Plant = 201, Defuse, Motion, Final, DropCarrier, Recover, WaitForReturn, FinishPlant,
+        FirstDuel = 300, SecondDuel = 400
+    };
+
+    void ObserveFull(const FVSMatchRepState& M)
+    {
+        if (FirstMatchComplete) { return; }
+        const R::Phase Phase = static_cast<R::Phase>(M.Phase);
+        if (Phase == R::Phase::Active && M.RoundId != LastRound)
+        {
+            LastRound = M.RoundId;
+            Rounds.Add(FString::Printf(TEXT("%llu"), M.RoundId));
+            SequenceOK &= M.RoundId && M.CompletedRounds == Rounds.Num() - 1 &&
+                M.AttackingTeam == (Rounds.Num() <= 3 ? 1 : 2) && M.MinimumPerTeam == 2 &&
+                M.RosterOne == 2 && M.RosterTwo == 2 && M.LivingOne == 2 && M.LivingTwo == 2;
+        }
+        if ((Phase == R::Phase::Resolved || Phase == R::Phase::MatchComplete) && M.RoundId != LastResolved)
+        {
+            LastResolved = M.RoundId;
+            Results.Add(FString::Printf(TEXT("%d-%d/%d/%d"), M.ScoreOne, M.ScoreTwo, M.Winner, M.RoundReason));
+            const int32 Index = Results.Num();
+            // The final duel is won by the defending side. Team one wins 4-2.
+            const R::WinReason Cause = Index % 3 == 1 ? R::WinReason::Defuse :
+                Index % 3 == 2 ? R::WinReason::Detonation : R::WinReason::Elimination;
+            const int32 Victor = Index == 1 || Index == 5 ? 2 : 1;
+            SequenceOK &= M.RoundId == LastRound && M.CompletedRounds == Index &&
+                M.ScoreOne == PreviousOne + (Victor == 1) && M.ScoreTwo == PreviousTwo + (Victor == 2) &&
+                M.Winner == Victor && M.RoundReason == static_cast<uint8>(Cause);
+            PreviousOne = M.ScoreOne;
+            PreviousTwo = M.ScoreTwo;
+            if (Phase == R::Phase::MatchComplete)
+            {
+                FirstMatchComplete = true;
+                Check(TEXT("rounds"), Rounds.Num() == 6, FString::Join(Rounds, TEXT(",")));
+                Check(TEXT("results"), SequenceOK && Index == 6 && M.Result == static_cast<uint8>(R::MatchResult::TeamOne),
+                    FString::Join(Results, TEXT(",")));
+                const int32 Expected = Role == TEXT("server") ? 24 : 6;
+                Check(TEXT("fresh_pawns"), AllResets && PawnNames.Num() == Expected,
+                    FString::Printf(TEXT("%d distinct locked pawns, health 100, ammunition 30/90"), PawnNames.Num()));
+            }
+        }
+    }
+
+    void RecordSpawn(AVSCharacter* Pawn)
+    {
+        if (!Pawn || PawnNames.Contains(Pawn->GetName())) { return; }
+        PawnNames.Add(Pawn->GetName());
+        const auto& Rifle = Pawn->GetRifleComponent()->GetState();
+        AllResets &= !Pawn->CanMatchMove() && !Pawn->CanMatchCombat() && Pawn->GetHealthComponent()->GetHealth() == 100 &&
+            Rifle.Magazine == 30 && Rifle.Reserve == 90 && !Rifle.bReloading;
+    }
+
+    void ObserveRestart(const FVSMatchRepState& M)
+    {
+        const FString Id = FString::Printf(TEXT("%llu"), M.RoundId);
+        if (!FirstMatchComplete || Rounds.Contains(Id) || M.Phase != static_cast<uint8>(R::Phase::Preparation)) { return; }
+        if (!M.CompletedRounds)
+        {
+            Check(TEXT("rematch"), M.RoundId && M.ScoreOne == 0 && M.ScoreTwo == 0 && M.AttackingTeam == 1 &&
+                M.RosterOne == 2 && M.RosterTwo == 2, Id);
+        }
+        else if (M.CompletedRounds == 1)
+        {
+            Check(TEXT("recovered"), M.RoundId && M.ScoreOne == 1 && M.ScoreTwo == 0 &&
+                M.LivingOne == 2 && M.LivingTwo == 2 && M.RosterOne == 2 && M.RosterTwo == 2, Id);
+            Finish();
+        }
+    }
+
+    void FullServer(UWorld* World, AVSMatchGameMode* Mode, AVSMatchSmokeState* D, const FVSMatchRepState& M)
+    {
+        const double Now = World->GetTimeSeconds();
+        const R::Snapshot& S = Mode->ReadRules();
+        const double T = Now - D->StageAt;
+        using Controller = AVSMatchPlayerController;
+        TArray<Controller*> Players;
+        for (auto It = World->GetPlayerControllerIterator(); It; ++It)
+        {
+            auto* PC = Cast<Controller>(It->Get());
+            const auto* PS = PC ? PC->GetPlayerState<AVSMatchPlayerState>() : nullptr;
+            if (PS && S.FindPlayer(PS->ConnectionId)) { Players.Add(PC); }
+        }
+        const auto State = [](const Controller* PC) { return PC->GetPlayerState<AVSMatchPlayerState>(); };
+        const auto Pawn = [](Controller* PC) { return PC ? Cast<AVSCharacter>(PC->GetPawn()) : nullptr; };
+        Players.Sort([&](const Controller& A, const Controller& B) { return State(&A)->ConnectionId < State(&B)->ConnectionId; });
+        if (S.CurrentPhase == R::Phase::Preparation && Players.Num() == 4 && S.RoundId != ServerRound)
+        {
+            ServerRound = S.RoundId;
+            D->RoundId = S.RoundId;
+            D->MatchIndex = FirstMatchComplete ? 1 : 0;
+            Stage(D, Ready, Now);
+            Check(TEXT("full_roster"), Mode->IsMapReady() && Mode->GetObjectiveActor() &&
+                S.ParticipantCount(R::Team::One) == 2 && S.ParticipantCount(R::Team::Two) == 2, TEXT("two participants per side on Site01"));
+            if (!FirstMatchComplete)
+            {
+                for (auto* PC : Players) { RecordSpawn(Pawn(PC)); }
+            }
+        }
+        ObserveRestart(M);
+        if (Finished) { return; }
+        if (S.CurrentPhase == R::Phase::MatchComplete && D->Stage != Final)
+        {
+            Stage(D, Final, Now);
+            return;
+        }
+        const FVector Site = Mode->GetSiteCenter();
+        if (S.CurrentPhase == R::Phase::Planted && D->Stage == Plant && S.CompletedRounds % 3 == 0)
+        {
+            // Clear the device sightline before the defender presses E.
+            if (!Place(Planter.Get(), Site + FVector(-200, -290, 0)) ||
+                !Place(Defuser.Get(), Mode->GetObjectiveActor()->GetActorLocation() + FVector(100, 0, 0)))
+            { Finish(TEXT("defuse_position")); return; }
+            Stage(D, Defuse, Now);
+            return;
+        }
+        if (S.CurrentPhase != R::Phase::Active) { return; }
+        if (D->Stage == Ready && Players.Num() == 4)
+        {
+            TArray<Controller*> Attackers, Defenders;
+            for (auto* PC : Players) { (State(PC)->TeamId == M.AttackingTeam ? Attackers : Defenders).Add(PC); }
+            if (Attackers.Num() != 2 || Defenders.Num() != 2) { Finish(TEXT("invalid_roster")); return; }
+            Planter = Attackers[0];
+            Defuser = Defenders[0];
+            if (State(Planter.Get())->ConnectionId != M.CarrierId) { Finish(TEXT("missing_carrier")); return; }
+            if (S.CompletedRounds % 3 == 2)
+            {
+                const bool Last = S.CompletedRounds == 5;
+                Shooter = Last ? Defenders[0] : Attackers[0];
+                Victims[0] = Last ? Attackers[0] : Defenders[0];
+                Victims[1] = Last ? Attackers[1] : Defenders[1];
+                if (!Duel(Site, 0)) { Finish(TEXT("duel_position")); return; }
+                Stage(D, FirstDuel + static_cast<int32>(State(Shooter.Get())->ConnectionId), Now);
+            }
+            else if (S.CompletedRounds % 3 == 1 || FirstMatchComplete)
+            {
+                int32 Lane = 0;
+                for (auto* PC : Players)
+                {
+                    if (!Place(PC, Site + FVector(-300, -330 + 220 * Lane++, 0))) { Finish(TEXT("motion_position")); return; }
+                }
+                Stage(D, Motion, Now);
+            }
+            else
+            {
+                if (!Place(Planter.Get(), Site + FVector(-80, 0, 0))) { Finish(TEXT("plant_position")); return; }
+                Stage(D, Plant, Now);
+            }
+            return;
+        }
+        if (D->Stage == Motion)
+        {
+            for (auto* PC : Players)
+            {
+                auto* P = Pawn(PC);
+                if (!P) { continue; }
+                const auto& K = P->GetKnifeComponent()->GetState();
+                if (K.AttackCount == 1 && P->GetVelocity().Size2D() > 35 && K.ImpactCount == 1)
+                {
+                    Check(TEXT("moving_action"), K.ImpactAttackIndex == 1 && K.LastImpactAttack == EVSKnifeAttack::Slash,
+                        FString::Printf(TEXT("slash impact, speed=%.1f"), P->GetVelocity().Size2D()));
+                }
+                if (K.CancelCount && T > 2.4)
+                {
+                    Check(TEXT("cancel_action"), K.CancelAttackIndex == 2 && K.AttackCount == 2 && K.ImpactCount == 1,
+                        TEXT("second action interrupted by switch, no second impact"));
+                }
+            }
+            if (T > 3.0)
+            {
+                if (!Place(Planter.Get(), Site + FVector(-80, 0, 0))) { Finish(TEXT("motion_plant_position")); return; }
+                if (FirstMatchComplete) { DepartedId = M.CarrierId; Stage(D, DropCarrier, Now); }
+                else { Stage(D, Plant, Now); }
+            }
+            return;
+        }
+        if (D->Stage >= FirstDuel && D->Stage < SecondDuel && T > 3.45)
+        {
+            if (!Pawn(Shooter.Get()) || !Pawn(Victims[0].Get())) { Finish(TEXT("duel_pawn_lost")); return; }
+            const auto& Gun = Pawn(Shooter.Get())->GetRifleComponent()->GetState();
+            Check(TEXT("real_elimination"), Gun.ShotsFired > 0 && !Pawn(Victims[0].Get())->GetHealthComponent()->IsAlive() &&
+                M.LivingOne + M.LivingTwo == 3, FString::Printf(TEXT("shots=%u survivors=%d"), Gun.ShotsFired, M.LivingOne + M.LivingTwo));
+            Check(TEXT("reload"), !Gun.bReloading && Gun.Magazine == 30 && Gun.Reserve == 90 - static_cast<int32>(Gun.ShotsFired),
+                FString::Printf(TEXT("mag=%d reserve=%d"), Gun.Magazine, Gun.Reserve));
+            if (!Duel(Site, 1)) { Finish(TEXT("second_duel_position")); return; }
+            Stage(D, SecondDuel + static_cast<int32>(State(Shooter.Get())->ConnectionId), Now);
+        }
+        if (D->Stage == DropCarrier && Players.Num() == 3 && S.Objective.State == R::DeviceState::Dropped)
+        {
+            Check(TEXT("disconnect_drop"), !S.FindPlayer(DepartedId) && !M.CarrierId && S.LivingCount(S.AttackingTeam) == 1,
+                FString::Printf(TEXT("carrier=%llu gone, three connections, floor drop"), DepartedId));
+            for (auto* PC : Players)
+            {
+                if (State(PC)->TeamId != M.AttackingTeam) { continue; }
+                if (!Place(PC, Mode->GetObjectiveActor()->GetActorLocation() + FVector(85, 0, 0)))
+                { Finish(TEXT("recovery_position")); return; }
+                Stage(D, Recover, Now);
+            }
+        }
+        if (D->Stage == Recover && M.CarrierId && M.CarrierId != DepartedId)
+        {
+            Check(TEXT("retrieval"), S.Objective.State == R::DeviceState::Carried, FString::Printf(TEXT("new carrier=%llu"), M.CarrierId));
+            // The safe drop can be far from A. Restore the same plant fixture
+            // after retrieval, only for the server-approved new carrier.
+            for (auto* PC : Players)
+            {
+                if (State(PC)->ConnectionId != M.CarrierId) { continue; }
+                if (!Place(PC, Site + FVector(-80, 0, 0))) { Finish(TEXT("return_to_site")); return; }
+                Stage(D, WaitForReturn, Now);
+                return;
+            }
+            Finish(TEXT("carrier_missing"));
+            return;
+        }
+        if (D->Stage == WaitForReturn && Players.Num() == 4)
+        {
+            auto* Replacement = Players.Last();
+            Check(TEXT("late_spectator"), State(Replacement)->ConnectionId > DepartedId && !State(Replacement)->bParticipating &&
+                !Pawn(Replacement) && !S.FindPlayer(DepartedId), TEXT("reconnected under a fresh id without a live pawn"));
+            Stage(D, FinishPlant, Now);
+        }
+    }
+
+    bool Duel(const FVector& Site, int32 Index)
+    {
+        const FVector Origin = Site + FVector(-200, Index ? 210 : -110, 0);
+        auto* PC = Shooter.Get();
+        auto* Target = Victims[Index].Get();
+        if (!Place(PC, Origin) || !Place(Target, Origin + FVector(280, 0, 0))) { return false; }
+        const FRotator Aim = (Target->GetPawn()->GetActorLocation() + FVector(0, 0, 71) - PC->GetPawn()->GetPawnViewLocation()).Rotation();
+        PC->SetControlRotation(Aim);
+        PC->ClientSetRotation(Aim);
+        return true;
+    }
+
+    void FullClient(UWorld* World, AVSMatchGameState* GS, AVSMatchSmokeState* D)
+    {
+        auto* PC = Cast<AVSMatchPlayerController>(World->GetFirstPlayerController());
+        const auto* PS = PC ? PC->GetPlayerState<AVSMatchPlayerState>() : nullptr;
+        if (!PC || !PC->IsLocalController() || !PS || !PS->ConnectionId || !PS->TeamId || !D || !GS->Match.bReady) { return; }
+        const auto& M = GS->Match;
+        const FVSMatchHUDData HUD = PC->GetMatchHUDData();
+        auto* P = Cast<AVSCharacter>(PC->GetPawn());
+        const bool Active = HUD.Phase == EVSMatchHUDPhase::Active;
+        const bool Planted = HUD.Phase == EVSMatchHUDPhase::Planted;
+        const double T = GS->GetServerWorldTimeSeconds() - D->StageAt;
+        const bool Live = PS->bAlive && PS->bParticipating && P && D->RoundId == M.RoundId && T >= 0;
+        if (HUD.Phase == EVSMatchHUDPhase::Preparation && P && PS->bParticipating && !P->CanMatchMove())
+        {
+            if (!FirstMatchComplete)
+            {
+                Check(TEXT("identity"), HUD.bAvailable && P->GetLocalRole() == ROLE_AutonomousProxy && !P->HasAuthority(),
+                    FString::Printf(TEXT("team=%d id=%llu"), PS->TeamId, PS->ConnectionId));
+                RecordSpawn(P);
+            }
+            if (P->GetHealthComponent()->IsAlive() && PC->GetViewTarget() == P) { ObserveRestart(M); }
+        }
+        if (Finished) { return; }
+        if (Planted && !Names.Contains(TEXT("objective")))
+        {
+            for (TActorIterator<AVSMatchObjective> It(World); It; ++It)
+            {
+                if (!It->IsHidden() && It->ObjectiveState == static_cast<uint8>(R::DeviceState::Planted))
+                {
+                    Check(TEXT("objective"), HUD.bHasPhaseDeadline && HUD.Objective == EVSMatchHUDObjective::Planted,
+                        TEXT("armed actor and HUD countdown"));
+                }
+            }
+        }
+        if (M.InteractionToken && (Active || Planted) && !FirstMatchComplete)
+        {
+            const bool Mine = M.InteractionPlayerId == PS->ConnectionId;
+            InteractionOK &= HUD.bInteractionActive == Mine && (Mine || HUD.InteractionProgress == 0);
+            SawInteraction = true;
+        }
+        if (HUD.Phase == EVSMatchHUDPhase::MatchComplete)
+        {
+            Check(TEXT("interaction_filter"), SawInteraction && InteractionOK && !HUD.bInteractionActive,
+                TEXT("only the interacting client showed progress"));
+            if (D->Stage == Final && Role == TEXT("driver") && T > 1 && HUD.bCanRequestRematch && !RematchRequested)
+            { PC->RequestMatchRematch(); RematchRequested = true; }
+        }
+        if (D->Stage == DropCarrier && Live && Active && HUD.bLocalCarrier && !LateTravelRequested)
+        {
+            DepartedId = PS->ConnectionId;
+            LateTravelRequested = true;
+            ReturnAt = FPlatformTime::Seconds() + 2.5;
+            PC->DisconnectFromServer();
+            return;
+        }
+        if (LateTravelRequested && PS->ConnectionId != DepartedId && Active && !PS->bParticipating && HUD.bSpectating)
+        {
+            // The other players already switched back after a cancelled action.
+            // A new connection must adopt that history without a stale pose.
+            int32 Historical = 0;
+            bool NoReplay = true;
+            for (TActorIterator<AVSCharacter> It(World); It; ++It)
+            {
+                const auto& K = It->GetKnifeComponent()->GetState();
+                if (K.CancelCount && K.ImpactCount == 1)
+                {
+                    ++Historical;
+                    const auto* Body = Cast<UVSKnifeBodyAnimInstance>(It->GetMesh()->GetAnimInstance());
+                    NoReplay &= !Body || !Body->GetAction();
+                }
+            }
+            if (Historical == 3)
+            {
+                Check(TEXT("rejoined"), !P && NoReplay && HUD.InteractionPrompt.IsEmpty() && !HUD.bInteractionActive,
+                    FString::Printf(TEXT("old=%llu new=%llu adopted=%d"), DepartedId, PS->ConnectionId, Historical));
+            }
+        }
+        if (P && PS->bParticipating && !PS->bAlive && !HUD.SpectatingName.IsEmpty())
+        {
+            auto* Target = Cast<AVSCharacter>(PC->GetViewTarget());
+            const auto* Other = Target ? Target->GetPlayerState<AVSMatchPlayerState>() : nullptr;
+            Check(TEXT("death_view"), Other && Other->bAlive && Other->TeamId == PS->TeamId && Other != PS &&
+                HUD.InteractionPrompt.IsEmpty() && !HUD.bInteractionActive, HUD.SpectatingName);
+        }
+        const bool MotionNow = Live && Active && D->Stage == Motion;
+        if (MotionNow && !Names.Contains(TEXT("remote_motion")))
+        {
+            for (TActorIterator<AVSCharacter> It(World); It; ++It)
+            {
+                if (*It == P || It->GetVelocity().Size2D() < 35) { continue; }
+                const auto* Body = Cast<UVSKnifeBodyAnimInstance>(It->GetMesh()->GetAnimInstance());
+                if (Body && Body->GetAction() && Body->GetAction()->GetName().Contains(TEXT("Slash")))
+                {
+                    Check(TEXT("remote_motion"), It->GetLocalRole() == ROLE_SimulatedProxy,
+                        FString::Printf(TEXT("%s speed=%.1f"), *Body->GetAction()->GetName(), It->GetVelocity().Size2D()));
+                    break;
+                }
+            }
+        }
+        const bool ShooterNow = Active && Live &&
+            (D->Stage == FirstDuel + static_cast<int32>(PS->ConnectionId) || D->Stage == SecondDuel + static_cast<int32>(PS->ConnectionId));
+        if (ShooterNow)
+        {
+            const auto Feedback = PC->GetHitFeedbackView();
+            if (Feedback.MarkerAlpha > 0) { Check(TEXT("hit_feedback"), Feedback.MarkerDamage > 0,
+                FString::Printf(TEXT("confirmed marker %.1f"), Feedback.MarkerDamage)); }
+            const auto& Gun = P->GetRifleComponent()->GetState();
+            if (Gun.bReloading && Gun.Magazine < 30) { SawReload = true; }
+            if (SawReload && !Gun.bReloading && Gun.Magazine == 30 && Gun.Reserve < 90)
+            { Check(TEXT("client_reload"), P->GetHUDData().MagazineAmmo == 30, TEXT("depleted, reloading, full magazine")); }
+        }
+        Key(PC, EKeys::E, Live && (
+            ((D->Stage == Plant || D->Stage == FinishPlant) && Active && HUD.bLocalCarrier) ||
+            (D->Stage == Defuse && Planted && HUD.InteractionPrompt.Contains(TEXT("defuse"))) ||
+            (D->Stage == Recover && Active && PS->TeamId == M.AttackingTeam && !HUD.bLocalCarrier)), EHeld);
+        Key(PC, EKeys::Three, MotionNow && T < .22, KnifeHeld);
+        Key(PC, EKeys::W, MotionNow && T > .58 && T < 1.18, WHeld);
+        Key(PC, EKeys::LeftMouseButton, (MotionNow && T > .75 && T < .85) ||
+            (ShooterNow && T > .25 && T < .65), FireHeld);
+        Key(PC, EKeys::RightMouseButton, MotionNow && T > 1.65 && T < 1.74, SecondaryHeld);
+        Key(PC, EKeys::One, MotionNow && T > 1.78 && T < 1.94, RifleHeld);
+        Key(PC, EKeys::R, ShooterNow && T > .90 && T < 1.08, ReloadHeld);
+
+        if (Capture)
+        {
+            const double Now = FPlatformTime::Seconds();
+            if (!FirstMatchComplete && (Active || Planted) && LastSample > 0 && SampleRound == M.RoundId)
+            { FrameSamples.Add(FString::Printf(TEXT("%llu,%.4f"), M.RoundId, (Now - LastSample) * 1000)); }
+            LastSample = Now;
+            SampleRound = Active || Planted ? M.RoundId : 0;
+            // Keep the live round timing sample free of screenshot work.
+            if (!CapturedPrep && HUD.Phase == EVSMatchHUDPhase::Preparation && P && T > .6)
+            { CaptureView(TEXT("prep")); CapturedPrep = true; }
+            if (!CapturedEnd && HUD.Phase == EVSMatchHUDPhase::MatchComplete)
+            {
+                CaptureView(TEXT("final"));
+                CapturedEnd = true;
+                FFileHelper::SaveStringArrayToFile(FrameSamples, *FPaths::ChangeExtension(Output, TEXT("frames.csv")));
+            }
+            if (FirstMatchComplete && MotionNow && T > .87 && !CapturedRun)
+            { CaptureView(TEXT("motion")); CapturedRun = true; }
+        }
+    }
+
+    void CaptureView(const FString& Label)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::ChangeExtension(Output, TEXT("")) + TEXT("_") + Label + TEXT(".png"), true, false);
+    }
+
+    bool Full = false, SequenceOK = true, KnifeHeld = false, SecondaryHeld = false, RifleHeld = false;
+    bool InteractionOK = true, SawInteraction = false, SawReload = false, ReturnRequested = false;
+    bool Capture = false, CapturedPrep = false, CapturedEnd = false, CapturedRun = false;
+    int32 PreviousOne = 0, PreviousTwo = 0, ReturnPort = 0;
+    uint64 DepartedId = 0, SampleRound = 0;
+    double ReturnAt = 0, LastSample = 0;
+    TWeakObjectPtr<AVSMatchPlayerController> Planter, Defuser, Shooter, Victims[2];
+    TArray<FString> Rounds, Results, FrameSamples;
+
     void BeforeTick(UWorld* World, ELevelTick Type, float Delta)
     {
-        if (Finished || Role != TEXT("server") || !World || World->GetNetMode() != NM_DedicatedServer) { return; }
+        if (Full || Finished || Role != TEXT("server") || !World || World->GetNetMode() != NM_DedicatedServer) { return; }
         AVSMatchGameMode* Mode = World->GetAuthGameMode<AVSMatchGameMode>();
         if (!Mode) { return; }
         const int64 Now = static_cast<int64>(FMath::FloorToDouble(World->GetTimeSeconds() * 1000.0));
@@ -560,6 +965,16 @@ private:
     void Tick(UWorld* World, ELevelTick Type, float Delta)
     {
         if (Finished || !World || !World->IsGameWorld()) { return; }
+        if (Full && LateTravelRequested && !ReturnRequested && World->GetNetMode() == NM_Standalone &&
+            FPlatformTime::Seconds() >= ReturnAt && ReturnPort >= 7831 && ReturnPort <= 7834)
+        {
+            if (auto* Local = Cast<AVSPlayerController>(World->GetFirstPlayerController()))
+            {
+                ReturnRequested = true;
+                Local->ConnectToServer(FString::Printf(TEXT("127.0.0.1:%d"), ReturnPort));
+            }
+            return;
+        }
         const bool ServerRole = Role == TEXT("server");
         if ((ServerRole && World->GetNetMode() != NM_DedicatedServer) || (!ServerRole && World->GetNetMode() != NM_Client)) { return; }
         AVSMatchGameState* GS = World->GetGameState<AVSMatchGameState>();
@@ -568,6 +983,18 @@ private:
         TActorIterator<AVSMatchSmokeState> DirectorIt(World);
         if (DirectorIt) { Director = *DirectorIt; }
         if (ServerRole && !Director) { Director = World->SpawnActor<AVSMatchSmokeState>(); }
+        if (Full)
+        {
+            if (!Director) { return; }
+            ObserveFull(GS->Match);
+            if (ServerRole)
+            {
+                if (auto* Mode = World->GetAuthGameMode<AVSMatchGameMode>()) { FullServer(World, Mode, Director, GS->Match); }
+            }
+            else { FullClient(World, GS, Director); }
+            if (!Finished && World->GetTimeSeconds() > 135) { Finish(TEXT("full_roster_timeout")); }
+            return;
+        }
         if (ServerRole)
         {
             if (AVSMatchGameMode* Mode = World->GetAuthGameMode<AVSMatchGameMode>()) { Server(World, Mode, Director); }
@@ -601,7 +1028,8 @@ void StartMatchSmoke()
 {
     FString Role;
     if (!MatchSmoke && FParse::Value(FCommandLine::Get(), TEXT("VSMatchSmoke="), Role) &&
-        (Role == TEXT("server") || Role == TEXT("driver") || Role == TEXT("observer") || Role == TEXT("late") || Role == TEXT("mate")))
+        (Role == TEXT("server") || Role == TEXT("driver") || Role == TEXT("observer") || Role == TEXT("late") || Role == TEXT("mate") ||
+            (FParse::Param(FCommandLine::Get(), TEXT("VSMatch2v2")) && (Role == TEXT("wing") || Role == TEXT("anchor")))))
     { MatchSmoke = MakeUnique<FVSMatchSmoke>(Role); }
 }
 }
