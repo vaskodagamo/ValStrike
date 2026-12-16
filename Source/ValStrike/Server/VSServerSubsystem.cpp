@@ -1,7 +1,7 @@
 #include "VSServerSubsystem.h"
 
 #if PLATFORM_MAC
-#include <Foundation/NSProcessInfo.h>
+#import <Foundation/NSProcessInfo.h>
 #endif
 
 #include "../Match/VSMatchGameMode.h"

@@ -3,7 +3,7 @@
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 
 #if PLATFORM_MAC
-#include <Foundation/NSProcessInfo.h>
+#import <Foundation/NSProcessInfo.h>
 #endif
 
 #include "Camera/CameraComponent.h"
