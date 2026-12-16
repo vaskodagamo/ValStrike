@@ -2,6 +2,10 @@
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 
+#if PLATFORM_MAC
+#include <Foundation/NSProcessInfo.h>
+#endif
+
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -27,6 +31,16 @@ public:
     explicit FVSMovementSmoke(FString InRole) : Role(MoveTemp(InRole))
     {
         FParse::Value(FCommandLine::Get(), TEXT("VSMovementSmokeStart="), StartTime);
+#if PLATFORM_MAC
+        // A sleeping background test client can skip an entire simulated key
+        // press. Keep the 60 Hz cap but request precise wake-ups for this run.
+        if (Role != TEXT("server") && FParse::Param(FCommandLine::Get(), TEXT("nullrhi")))
+        {
+            TimingActivity = [[[NSProcessInfo processInfo] beginActivityWithOptions:
+                (NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical)
+                reason:@"ValStrike movement input sampling"] retain];
+        }
+#endif
         Delegate = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FVSMovementSmoke::Tick);
     }
 
@@ -34,9 +48,19 @@ public:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(Delegate);
         ReleaseKeys();
+#if PLATFORM_MAC
+        if (TimingActivity)
+        {
+            [[NSProcessInfo processInfo] endActivity:TimingActivity];
+            [TimingActivity release];
+        }
+#endif
     }
 
 private:
+#if PLATFORM_MAC
+    id TimingActivity = nil;
+#endif
     void Event(const TCHAR* EventName, double Time, const TCHAR* Detail = TEXT("")) const
     {
         // All string fields here are fixed harness values, never user-provided JSON.
