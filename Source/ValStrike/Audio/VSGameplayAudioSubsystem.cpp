@@ -1,4 +1,5 @@
 #include "VSGameplayAudioSubsystem.h"
+#include "../Rules/VSMatchRules.h"
 
 #include "../Combat/VSHealthComponent.h"
 #include "../Combat/VSKnifeComponent.h"
@@ -148,6 +149,9 @@ TSoftObjectPtr<USoundBase>& UVSGameplayAudioSubsystem::ArtSlot(VSGameplayAudio::
     case Cue::KnifeSwing: return KnifeSwingSound;
     case Cue::KnifeWall: return KnifeWallSound;
     case Cue::KnifeFlesh: return KnifeFleshSound;
+    case Cue::DeviceDrop: return DeviceDropSound;
+    case Cue::DeviceRecover: return DeviceRecoverSound;
+    case Cue::Detonation: return DetonationSound;
     case Cue::DefuseComplete:
     case Cue::Count: break;
     }
@@ -329,7 +333,13 @@ void UVSGameplayAudioSubsystem::ObserveObjective()
         Play(Decision.defuseStart ? Cue::DefuseStart : Cue::PlantStart, 0, nullptr, Location, bHasSource && !bOwn,
             ERange::Objective, 1.0f);
     }
-    const bool bPlanted = Match.ObjectiveState == VSGameplayAudio::ObjectiveWatch::Planted;
+    if (bDeviceVisible && (Decision.drop || Decision.recover || Decision.detonation))
+    {
+        const Cue Change = Decision.drop ? Cue::DeviceDrop : Decision.recover ? Cue::DeviceRecover : Cue::Detonation;
+        Play(Change, 0, nullptr, Device->GetActorLocation(), true, ERange::Objective, 1.0f);
+    }
+    const bool bPlanted = Match.Phase == static_cast<uint8>(ValStrike::Rules::Phase::Planted) &&
+        Match.ObjectiveState == VSGameplayAudio::ObjectiveWatch::Planted;
     if (Beeps.Observe(bPlanted, State->GetServerWorldTimeSeconds(), Match.PhaseDeadlineSeconds))
     {
         Play(Cue::DeviceBeep, 0, nullptr, bDeviceVisible ? Device->GetActorLocation() : FVector::ZeroVector,

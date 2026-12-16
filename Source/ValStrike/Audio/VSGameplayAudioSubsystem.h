@@ -123,6 +123,9 @@ private:
     TMap<TWeakObjectPtr<const AVSCharacter>, FPawnWatch> PawnWatches;
     TWeakObjectPtr<const UVSHealthComponent> OwnHealth;
     VSGameplayAudio::LifeWatch OwnLife;
+    UPROPERTY(Config, EditDefaultsOnly, Category = "Audio|Art") TSoftObjectPtr<USoundBase> DeviceDropSound;
+    UPROPERTY(Config, EditDefaultsOnly, Category = "Audio|Art") TSoftObjectPtr<USoundBase> DeviceRecoverSound;
+    UPROPERTY(Config, EditDefaultsOnly, Category = "Audio|Art") TSoftObjectPtr<USoundBase> DetonationSound;
     VSGameplayAudio::ObjectiveWatch Objective;
     VSGameplayAudio::BeepScheduler Beeps;
     TArray<FVoice> Voices;

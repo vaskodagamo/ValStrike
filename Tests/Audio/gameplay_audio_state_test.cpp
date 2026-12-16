@@ -137,6 +137,19 @@ void ObjectiveCuesPlayOnceAndNeverReplay()
     ObjectiveWatch Round;
     Round.Observe(5, Planted, 0);
     EXPECT(!Round.Observe(6, Defused, 0).defuseComplete);
+    ObjectiveWatch Transfer;
+    EXPECT(Transfer.Observe(7, Carried, 0).baseline);
+    EXPECT(!Transfer.Observe(7, ObjectiveWatch::Pending, 0).drop);
+    EXPECT(Transfer.Observe(7, ObjectiveWatch::Dropped, 0).drop);
+    EXPECT(!Transfer.Observe(7, ObjectiveWatch::Dropped, 0).drop);
+    EXPECT(Transfer.Observe(7, Carried, 0).recover);
+    EXPECT(!Transfer.Observe(7, Carried, 0).recover);
+    EXPECT(Transfer.Observe(7, ObjectiveWatch::Dropped, 0).drop);
+    EXPECT(!Transfer.Observe(8, Carried, 0).recover);
+    Transfer.Observe(8, Planted, 0);
+    EXPECT(Transfer.Observe(8, ObjectiveWatch::Detonated, 0).detonation);
+    EXPECT(!Transfer.Observe(8, ObjectiveWatch::Detonated, 0).detonation);
+    EXPECT(!ObjectiveWatch{}.Observe(8, ObjectiveWatch::Detonated, 0).detonation);
 }
 
 void BeepSpeedsUpTowardDetonation()

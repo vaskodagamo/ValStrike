@@ -25,6 +25,9 @@ enum class Cue : std::uint8_t
     KnifeSwing, // Knife impact that met nothing.
     KnifeWall,  // Knife impact against world geometry.
     KnifeFlesh, // Knife impact on a player.
+    DeviceDrop,
+    DeviceRecover,
+    Detonation,
     Count
 };
 constexpr int CueCount = static_cast<int>(Cue::Count);
@@ -197,6 +200,9 @@ struct ObjectiveDecision
     bool plantStart = false;
     bool defuseStart = false;
     bool defuseComplete = false;
+    bool drop = false;
+    bool recover = false;
+    bool detonation = false;
     bool baseline = false;
 };
 
@@ -204,7 +210,11 @@ class ObjectiveWatch
 {
 public:
     // Values match ValStrike::Rules::DeviceState (Rules/VSMatchRules.h).
+    static constexpr std::uint8_t Carried = 1;
+    static constexpr std::uint8_t Pending = 2;
+    static constexpr std::uint8_t Dropped = 3;
     static constexpr std::uint8_t Planted = 4;
+    static constexpr std::uint8_t Detonated = 6;
     static constexpr std::uint8_t Defused = 5;
 
     ObjectiveDecision Observe(std::uint64_t roundId, std::uint8_t deviceState, std::uint64_t interactionToken)
@@ -223,9 +233,12 @@ public:
             if (deviceState == Planted) { result.defuseStart = true; }
             else { result.plantStart = true; }
         }
-        if (roundId == lastRound && lastState == Planted && deviceState == Defused)
+        if (roundId != 0 && roundId == lastRound)
         {
-            result.defuseComplete = true;
+            result.drop = (lastState == Carried || lastState == Pending) && deviceState == Dropped;
+            result.recover = lastState == Dropped && deviceState == Carried;
+            result.defuseComplete = lastState == Planted && deviceState == Defused;
+            result.detonation = lastState == Planted && deviceState == Detonated;
         }
         Adopt(roundId, deviceState, interactionToken);
         return result;
@@ -441,6 +454,21 @@ inline void Generate(Cue cue, int variant, int rate, std::vector<float>& out)
         Blips(out, rate, hz, 3, 0.12, 0.03, 0.6);
         break;
     }
+    case Cue::DeviceDrop:
+    {
+        const double hz[] = {494.0, 247.0};
+        Blips(out, rate, hz, 2, 0.065, 0.025, 0.44);
+        break;
+    }
+    case Cue::DeviceRecover:
+    {
+        const double hz[] = {370.0, 554.37};
+        Blips(out, rate, hz, 2, 0.065, 0.025, 0.44);
+        break;
+    }
+    case Cue::Detonation:
+        Burst(out, rate, 0.76, seed, 0.87, 0.1, 1500.0, 78.0, 0.8, 0.24);
+        break;
     case Cue::KnifeSwing:
         Whoosh(out, rate, 0.18, seed, 900.0, 3200.0, 0.8);
         break;
