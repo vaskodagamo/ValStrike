@@ -633,7 +633,9 @@ void AVSMatchGameMode::Publish()
     M.Winner = static_cast<uint8>(S.RoundWinner);
     M.Result = static_cast<uint8>(S.Result);
     // Keep result presentation separate from the gameplay and buy deadlines.
-    M.ResultEndsSeconds = S.CurrentPhase == R::Phase::Resolved ? NextRoundAt / 1000.0 : 0.0;
+    // NextRound can be queued one tick before the phase changes. Keep the deadline until then.
+    if (S.CurrentPhase != R::Phase::Resolved) { M.ResultEndsSeconds = 0.0; }
+    else if (NextRoundAt > 0) { M.ResultEndsSeconds = NextRoundAt / 1000.0; }
     M.RoundReason = static_cast<uint8>(S.Reason);
     M.MinimumPerTeam = static_cast<uint8>(MinimumPerTeam);
     M.RosterOne = static_cast<uint8>(S.RosterCount(R::Team::One));

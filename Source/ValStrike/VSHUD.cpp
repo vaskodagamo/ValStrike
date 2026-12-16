@@ -205,7 +205,7 @@ void AVSHUD::DrawMatchHUD(const FVSMatchHUDData& Data, const FVSRoundHUDPresenta
         DrawRect(Panel, Left, Top, Width, 54.0f * Scale);
         DrawBoundedLabel(View.LocalRole, CenterX, Top + 8.0f * Scale,
             18.0f * Scale, Width - 24.0f * Scale, Ink, true);
-        DrawBoundedLabel(Data.SpectatingName.IsEmpty() ? TEXT("NEXT ROUND") : TEXT("TEAMMATE VIEW"),
+        DrawBoundedLabel(Data.SpectatingName.IsEmpty() ? TEXT("WATCHING") : TEXT("TEAMMATE VIEW"),
             CenterX, Top + 32.0f * Scale, Small, Width - 24.0f * Scale, Muted, true);
     }
     else if (!View.InteractionPrompt.IsEmpty() || View.bShowInteractionProgress)
@@ -267,7 +267,7 @@ void AVSHUD::DrawKillFeed(float Scale)
     const float TextY = (RowHeight - TextHeight) * 0.5f;
     const float Pad = 10.0f * Scale;
     const float Gap = 8.0f * Scale;
-    const float MaxName = 110.0f * Scale;
+    const float FeedWidth = Right - (Canvas->SizeX * 0.5f + 260.0f * Scale + Gap);
 
     // Rows come newest first; draw the newest at the bottom so older lines sit above it.
     for (int32 Slot = 0; Slot < static_cast<int32>(Rows.size()); ++Slot)
@@ -293,8 +293,10 @@ void AVSHUD::DrawKillFeed(float Scale)
             }
         }
         const FString Victim = Entry.VictimName.IsEmpty() ? FString(TEXT("?")) : Entry.VictimName;
-        const float KillerWidth = bHasKiller ? FMath::Min(LabelWidth(Entry.KillerName, TextHeight), MaxName) : 0.0f;
         const float MiddleWidth = Middle.IsEmpty() ? 0.0f : LabelWidth(Middle, TextHeight);
+        const float Remaining = FeedWidth - 2 * Pad - MiddleWidth - (bHasKiller ? Gap : 0.0f) - (Middle.IsEmpty() ? 0.0f : Gap);
+        const float MaxName = FMath::Clamp(Remaining / (bHasKiller ? 2.0f : 1.0f), 1.0f, 110.0f * Scale);
+        const float KillerWidth = bHasKiller ? FMath::Min(LabelWidth(Entry.KillerName, TextHeight), MaxName) : 0.0f;
         const float VictimWidth = FMath::Min(LabelWidth(Victim, TextHeight), MaxName);
         const float Width = Pad * 2.0f + KillerWidth + (bHasKiller ? Gap : 0.0f) + MiddleWidth +
             (Middle.IsEmpty() ? 0.0f : Gap) + VictimWidth;

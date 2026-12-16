@@ -94,6 +94,9 @@ bool FVSRoundHUDPresentationTest::RunTest(const FString& Parameters)
         const auto Late = VSRoundHUDPresentation::Build(Live);
         TestTrue(TEXT("Late join never gets teammate interaction"),
             Late.InteractionPrompt.IsEmpty() && Late.StatusText.Contains(TEXT("next round")));
+        Live.CompletedRounds = 5;
+        TestEqual(TEXT("Spectators do not expect to spawn after the final round"),
+            VSRoundHUDPresentation::Build(Live).StatusText, FString(TEXT("Final round in progress")));
         Live.Phase = EVSMatchHUDPhase::MatchComplete;
         Live.Reason = EVSMatchHUDReason::Elimination;
         Live.Winner = EVSMatchHUDTeam::Two;

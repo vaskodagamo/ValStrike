@@ -69,7 +69,8 @@ FString Guidance(const FVSMatchHUDData& Data)
     }
     if (Data.bSpectating)
     {
-        return Data.SpectatingName.IsEmpty() ? TEXT("Waiting for the next round") : FString{};
+        if (!Data.SpectatingName.IsEmpty()) { return {}; }
+        return Data.CompletedRounds + 1 == Data.TotalRounds ? TEXT("Final round in progress") : TEXT("Waiting for the next round");
     }
     if (!bAssigned || !Data.bLocalAlive) { return {}; }
     if (Data.Phase == EVSMatchHUDPhase::Preparation)
