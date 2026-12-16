@@ -6,8 +6,14 @@
 #include "VSKnifePresentationComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "VSFirearmBodyAnimInstance.h"
+#include "VSFirearmPoses.h"
+#include "VSWeaponPresentationComponent.h"
 
 const FName UVSCharacterPresentationComponent::RifleGripBone(TEXT("hand_r"));
 // R02 on the accepted ART-28 hold/walk/run: fit.hand_r_offset in
@@ -31,7 +37,10 @@ UVSCharacterPresentationComponent::UVSCharacterPresentationComponent()
 {
     PrimaryComponentTick.bCanEverTick = true;
     PrimaryComponentTick.bStartWithTickEnabled = false;
+    PrimaryComponentTick.TickGroup = TG_PrePhysics;
     SetIsReplicatedByDefault(false);
+    FirearmHandsAsset = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(
+        TEXT("/Game/Art/Characters/FPArms03/SK_FPArms03_KnifePilot.SK_FPArms03_KnifePilot")));
     MeshAsset = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(FString::Printf(TEXT("%s/SK_VS_UrbanEntry01.SK_VS_UrbanEntry01"), CharacterRoot)));
     // ART-28 R02 shoulder/hand fit (INT-ART-05), replacing the ART-15 pilot hold/walk.
     HoldAsset = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(FString::Printf(TEXT("%s/Animations/Rifle02/A_UE01_R02_Hold.A_UE01_R02_Hold"), CharacterRoot)));
@@ -50,11 +59,75 @@ UVSCharacterPresentationComponent::UVSCharacterPresentationComponent()
     KnifeStabAsset = KnifeClip(TEXT("A_UE01_Knife_Stab"));
 }
 
+bool UVSCharacterPresentationComponent::ShowFirearmHands(UStaticMeshComponent* Model, bool bPistol)
+{
+    if (!Model || Model->GetOwner() != GetOwner()) { return false; }
+    if (!FirearmHands)
+    {
+        if (bTriedHands) { return false; }
+        bTriedHands = true;
+        USkeletalMesh* Asset = FirearmHandsAsset.LoadSynchronous();
+        if (!Asset || !VSFirearmPoses::Supports(*Asset)) { return false; }
+        FirearmHands = NewObject<UPoseableMeshComponent>(GetOwner());
+        GetOwner()->AddInstanceComponent(FirearmHands);
+        FirearmHands->SetSkinnedAssetAndUpdate(Asset);
+        FirearmHands->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        FirearmHands->SetGenerateOverlapEvents(false);
+        FirearmHands->SetCanEverAffectNavigation(false);
+        FirearmHands->SetCastShadow(false);
+        FirearmHands->SetOnlyOwnerSee(true);
+        FirearmHands->SetVisibility(false);
+        // The poses bend the forearms behind the rest bounds. Keep their culling
+        // tied to the visible model, including during the raise.
+        FirearmHands->bUseAttachParentBound = true;
+        FirearmHands->RegisterComponent();
+        if (!FirearmHands->IsRegistered() || !FirearmHands->RequiredBones.IsValid())
+        {
+            GetOwner()->RemoveInstanceComponent(FirearmHands);
+            FirearmHands->DestroyComponent();
+            FirearmHands = nullptr;
+            return false;
+        }
+    }
+    if (FirearmHands->GetAttachParent() != Model)
+    {
+        if (!FirearmHands->AttachToComponent(Model, FAttachmentTransformRules::SnapToTargetIncludingScale))
+        {
+            FirearmHands->SetVisibility(false);
+            return false;
+        }
+        VSFirearmPoses::Apply(*FirearmHands, bPistol);
+    }
+    FirearmHands->SetVisibility(true);
+    return true;
+}
+
+void UVSCharacterPresentationComponent::HideFirearmHands(UStaticMeshComponent* Model)
+{
+    if (FirearmHands && FirearmHands->GetAttachParent() == Model)
+    {
+        FirearmHands->SetVisibility(false);
+    }
+}
+
+void UVSCharacterPresentationComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (IsValid(FirearmHands))
+    {
+        GetOwner()->RemoveInstanceComponent(FirearmHands);
+        FirearmHands->DestroyComponent();
+    }
+    FirearmHands = nullptr;
+    bTriedHands = false;
+    Super::EndPlay(Reason);
+}
+
 bool UVSCharacterPresentationComponent::Initialize(USkeletalMeshComponent* InBody, TArrayView<UPrimitiveComponent* const> PrototypeVisuals)
 {
     bActive = false;
     SetComponentTickEnabled(false);
-    if (!InBody || InBody->GetOwner() != GetOwner() || GetOwner()->GetNetMode() == NM_DedicatedServer) { return false; }
+    const AVSCharacter* Pawn = Cast<AVSCharacter>(GetOwner());
+    if (!Pawn || !InBody || InBody->GetOwner() != Pawn || Pawn->GetNetMode() == NM_DedicatedServer) { return false; }
     USkeletalMesh* Mesh = MeshAsset.LoadSynchronous();
     Hold = HoldAsset.LoadSynchronous();
     Walk = WalkAsset.LoadSynchronous();
@@ -76,7 +149,8 @@ bool UVSCharacterPresentationComponent::Initialize(USkeletalMeshComponent* InBod
     InBody->SetSkeletalMesh(Mesh);
     InBody->SetOwnerNoSee(true);
     InBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    InBody->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+    AddTickPrerequisiteComponent(Pawn->GetCharacterMovement());
+    InBody->AddTickPrerequisiteComponent(this);
     // Owner never sees its own body, so it need not pose it.
     InBody->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
     for (UPrimitiveComponent* Visual : PrototypeVisuals)
@@ -87,22 +161,67 @@ bool UVSCharacterPresentationComponent::Initialize(USkeletalMeshComponent* InBod
     bShown = true;
     bKnifeMode = false;
     KnifeBody.Reset();
-    Current = nullptr;
-    PlayClip(Hold, 1.0f);
+    UpdateFirearmBody(*Pawn, 0.0f);
     SetComponentTickEnabled(true);
     return true;
 }
 
-void UVSCharacterPresentationComponent::PlayClip(UAnimSequence* Clip, float PlayRate)
+void UVSCharacterPresentationComponent::UpdateFirearmBody(const AVSCharacter& Pawn, float DeltaTime)
 {
     USkeletalMeshComponent* Mesh = Body.Get();
-    if (!Mesh || !Clip) { return; }
-    if (Clip != Current)
+    if (!Mesh) { return; }
+    const EVSWeaponSlot Slot = Pawn.GetEquippedWeaponSlot();
+    UAnimSequence* Ready = Slot == EVSWeaponSlot::Pistol && PistolHold ? PistolHold.Get() : Hold.Get();
+    auto* Anim = Cast<UVSFirearmBodyAnimInstance>(Mesh->GetAnimInstance());
+    if (!Anim)
     {
-        Mesh->PlayAnimation(Clip, true);
-        Current = Clip;
+        Mesh->SetAnimInstanceClass(UVSFirearmBodyAnimInstance::StaticClass());
+        Anim = Cast<UVSFirearmBodyAnimInstance>(Mesh->GetAnimInstance());
+        if (!Anim) { Mesh->PlayAnimation(Ready, true); return; }
     }
-    Mesh->SetPlayRate(PlayRate);
+
+    const FVector Velocity = Pawn.GetActorQuat().UnrotateVector(Pawn.GetVelocity());
+    const UCharacterMovementComponent* Movement = Pawn.GetCharacterMovement();
+    const float Speed = Movement && Movement->IsMovingOnGround() ? Velocity.Size2D() : 0.0f;
+    const float Response = 1.0f - FMath::Exp(-16.0f * DeltaTime);
+    GaitWeight = FMath::Lerp(GaitWeight, FMath::SmoothStep(4.0f, 65.0f, Speed), Response);
+    const float TargetRun = Run ? (Walk ? FMath::SmoothStep(RunThreshold - 50, RunThreshold + 50, Speed) : 1.0f) : 0.0f;
+    RunWeight = FMath::Lerp(RunWeight, TargetRun, Response);
+
+    // Keep side steps stable around the forward/backward boundary. Reverse
+    // playback for backpedalling so the torso never has to turn through 180 degrees.
+    if (Speed > 4.0f && FMath::Abs(Velocity.X) > 0.15f * Speed) { bReverse = Velocity.X < 0; }
+    const float Heading = Speed > 4.0f ? (bReverse ? -Velocity : Velocity).Rotation().Yaw : 0.0f;
+    TravelYaw = FMath::Lerp(TravelYaw, FMath::Clamp(Heading, -65.0f, 65.0f) * GaitWeight, Response);
+    const float WalkLength = Walk ? Walk->GetPlayLength() : 0.0f;
+    const float RunLength = Run ? Run->GetPlayLength() : 0.0f;
+    const float Stride = FMath::Lerp(WalkLength * WalkClipSpeed, RunLength * RunClipSpeed, RunWeight);
+    const float Duration = FMath::Lerp(WalkLength, RunLength, RunWeight);
+    if (Stride > 0.0f && Duration > 0.0f && Speed > 4.0f)
+    {
+        const float CyclesPerSecond = FMath::Min(Speed / Stride, MaxWalkPlayRate / Duration);
+        GaitPhase = FMath::Frac(GaitPhase + (bReverse ? -1.0f : 1.0f) * DeltaTime * CyclesPerSecond);
+    }
+
+    FVSFirearmPose& Next = Anim->Pose;
+    const UVSWeaponLoadoutComponent* Loadout = Pawn.GetLoadoutComponent();
+    if (Next.Hold != Ready) { RaiseAge = 0.0f; }
+    const float DurationToReady = Loadout && Loadout->IsEquipping() ? Loadout->GetEquipDuration() : 0.0f;
+    const float Lowered = DurationToReady > 0.0f ? 1.0f - FMath::SmoothStep(0.0f, DurationToReady, RaiseAge) : 0.0f;
+    RaiseAge += DeltaTime;
+    const UVSWeaponPresentationComponent* View = Pawn.GetWeaponPresentation(Slot);
+    const float Reload = View ? View->GetReloadWeight() : 0.0f;
+    const float Kick = View ? View->GetKickAmount() : 0.0f;
+    Breathing = FMath::Fmod(Breathing + UE_TWO_PI * DeltaTime / 3.8f, UE_TWO_PI);
+    Next.Hold = Ready;
+    Next.Walk = Walk;
+    Next.Run = Run;
+    Next.Phase = GaitPhase;
+    Next.Moving = GaitWeight;
+    Next.Running = RunWeight;
+    Next.LegYaw = TravelYaw;
+    Next.ShoulderPitch = -23.0f * Lowered - 10.0f * Reload + 2.2f * Kick;
+    Next.Breath = 0.25f * FMath::Sin(Breathing) * (1.0f - GaitWeight);
 }
 
 void UVSCharacterPresentationComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
@@ -117,6 +236,8 @@ void UVSCharacterPresentationComponent::TickComponent(float DeltaTime, ELevelTic
     {
         Mesh->SetVisibility(bAlive);
         bShown = bAlive;
+        GaitWeight = RunWeight = TravelYaw = GaitPhase = RaiseAge = 0.0f;
+        bReverse = false;
     }
     if (!bAlive) { return; }
 
@@ -141,26 +262,10 @@ void UVSCharacterPresentationComponent::TickComponent(float DeltaTime, ELevelTic
     }
     if (bKnifeMode)
     {
-        // Leaving the knife: PlayClip below switches the mesh back to single-node playback.
         bKnifeMode = false;
         KnifeBody.Reset();
-        Current = nullptr;
     }
-    if (PistolHold && Pawn->GetEquippedWeaponSlot() == EVSWeaponSlot::Pistol)
-    {
-        PlayClip(PistolHold, 1.0f);
-        return;
-    }
-    // Simulated proxies receive this velocity through CharacterMovement replication.
-    const float Speed = Pawn->GetVelocity().Size2D();
-    if (Speed > 20.0f && Speed > RunThreshold && Run)
-    {
-        PlayClip(Run, FMath::Clamp(Speed / RunClipSpeed, 0.75f, MaxWalkPlayRate));
-        return;
-    }
-    const bool bMoving = Speed > 20.0f && Walk;
-    const float PlayRate = Speed > WalkClipSpeed ? FMath::Min(Speed / WalkClipSpeed, MaxWalkPlayRate) : 1.0f;
-    PlayClip(bMoving ? Walk.Get() : Hold.Get(), bMoving ? PlayRate : 1.0f);
+    UpdateFirearmBody(*Pawn, DeltaTime);
 }
 
 bool UVSCharacterPresentationComponent::EnterKnifeMode()
@@ -171,7 +276,6 @@ bool UVSCharacterPresentationComponent::EnterKnifeMode()
     {
         Mesh->SetAnimInstanceClass(UVSKnifeBodyAnimInstance::StaticClass());
         KnifeBody = Cast<UVSKnifeBodyAnimInstance>(Mesh->GetAnimInstance());
-        Current = nullptr;
         bKnifeMode = KnifeBody.IsValid();
         if (bKnifeMode) { KnifeBody->SetBase(KnifeHold, 1.0f); }
     }

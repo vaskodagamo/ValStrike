@@ -8,6 +8,7 @@
 #include "VSWeaponPresentationComponent.generated.h"
 
 class AVSCharacter;
+class UVSCharacterPresentationComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
@@ -45,6 +46,8 @@ public:
     uint32 GetReloadStartCount() const { return ReloadStartCount; }
     bool IsFlashActive() const { return MuzzleFlash.IsActive(); }
     bool IsReloadPoseActive() const { return bReloading; }
+    float GetKickAmount() const { return KickRemaining; }
+    float GetReloadWeight() const { return FMath::SmoothStep(0.0f, 1.0f, ReloadWeight); }
     // World-space Muzzle socket of the view this instance renders (first person
     // for the local viewer, world model otherwise). False while hidden.
     bool GetMuzzleTransform(FTransform& Out) const;
@@ -106,6 +109,7 @@ private:
     VSRiflePresentation::Snapshot ReadSnapshot() const;
     bool IsEquippingThisSlot() const;
     bool IsFirstPersonView() const;
+    void UpdateViewMotion(float DeltaSeconds);
     UStaticMeshComponent* MakeVisual(const TCHAR* Name, UStaticMesh* Mesh, USceneComponent* Parent, FName Socket, bool bFirstPerson);
     void ApplyPose();
 
@@ -118,6 +122,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> WorldSlide;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> WorldFlash;
     TWeakObjectPtr<AVSCharacter> Character;
+    TWeakObjectPtr<UVSCharacterPresentationComponent> CharacterView;
     FName WorldSocket;
     FTransform WorldSocketOffset;
     // WorldGrip, or WorldSocketOffset when attached to WorldSocket.
@@ -125,9 +130,13 @@ private:
     VSRiflePresentation::State State;
     VSMuzzleFlash::State MuzzleFlash;
     float KickRemaining = 0;
-    float ReloadAge = 0;
     float EquipAge = 0;
     float EquipBlend = 1;
+    float BreathPhase = 0;
+    float StepPhase = 0;
+    float Travel = 0;
+    float Strafe = 0;
+    float ReloadWeight = 0;
     bool bVisible = false;
     bool bReloading = false;
     uint32 ShotPulseCount = 0;

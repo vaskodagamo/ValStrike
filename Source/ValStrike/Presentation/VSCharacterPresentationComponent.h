@@ -4,8 +4,11 @@
 #include "Components/ActorComponent.h"
 #include "VSCharacterPresentationComponent.generated.h"
 
+class AVSCharacter;
 class UAnimSequence;
 class UPrimitiveComponent;
+class UPoseableMeshComponent;
+class UStaticMeshComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 class UVSKnifeBodyAnimInstance;
@@ -27,11 +30,9 @@ enum class EVSKnifeBodyAction : uint8
  * camera, hit zones and authority are untouched. When the native assets are
  * missing, or on a dedicated server, nothing changes and the prototype visuals stay.
  *
- * With the pistol equipped the body holds ART-23's stationary pistol pose, also
- * while moving (no pistol locomotion clip). Temporary pilot fallbacks (no approved
- * clips): every rifle movement direction plays ART-28's forward R02 walk or run,
- * crouch keeps the standing pose, and the body is hidden while dead. No
- * jump/fire/reload/death.
+ * The firearm body layers either fitted upper body over the same in-place
+ * locomotion. Both hands follow the shoulder arc while equipping or reloading.
+ * The body stays hidden while dead. There are no separate crouch or jump clips.
  *
  * With the knife equipped (INT-ART-03) the body uses ART-27's in-place knife hold,
  * walk or run, and equip/slash/stab play on the upper body (spine_01 and children)
@@ -49,6 +50,9 @@ public:
     // visuals stop rendering but keep their transforms, so existing bounds checks hold.
     bool Initialize(USkeletalMeshComponent* Body, TArrayView<UPrimitiveComponent* const> PrototypeVisuals);
     bool IsNativeCharacterActive() const { return bActive; }
+    // Both local firearm views share one skinned pair. Only its current parent may hide it.
+    bool ShowFirearmHands(UStaticMeshComponent* Model, bool bPistol);
+    void HideFirearmHands(UStaticMeshComponent* Model);
 
     // R02 world model on hand_r in ART-28's fitted rifle hold/walk/run, measured on the
     // native skeleton (FBX import negates Y). UE 5.8 Python cannot author a named
@@ -65,19 +69,19 @@ public:
     void PlayKnifeAction(EVSKnifeBodyAction Action);
 
 protected:
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
     UPROPERTY(EditDefaultsOnly, Category = "Character Presentation")
     TSoftObjectPtr<USkeletalMesh> MeshAsset;
-    // ART-28 R02 hold while still, walk/run while moving (a direct switch; a
-    // Python-authored blend space left the body in its bind pose at runtime).
+    // ART-28 hold and shared lower-body walk/run cycles.
     UPROPERTY(EditDefaultsOnly, Category = "Character Presentation")
     TSoftObjectPtr<UAnimSequence> HoldAsset;
     UPROPERTY(EditDefaultsOnly, Category = "Character Presentation")
     TSoftObjectPtr<UAnimSequence> WalkAsset;
     UPROPERTY(EditDefaultsOnly, Category = "Character Presentation")
     TSoftObjectPtr<UAnimSequence> RunAsset;
-    // Stationary pistol ready hold, played whenever the pistol is equipped.
+    // ART-23 provides the upper body and the neutral leg pose.
     UPROPERTY(EditDefaultsOnly, Category = "Character Presentation")
     TSoftObjectPtr<UAnimSequence> PistolHoldAsset;
     // ART-27 knife clips (INT-ART-03 import, root motion off).
@@ -115,15 +119,25 @@ protected:
     float MaxWalkPlayRate = 1.8f;
 
 private:
-    void PlayClip(UAnimSequence* Clip, float PlayRate);
+    UPROPERTY(Transient) TObjectPtr<UPoseableMeshComponent> FirearmHands;
+    UPROPERTY(EditDefaultsOnly, Category = "Character Presentation")
+    TSoftObjectPtr<USkeletalMesh> FirearmHandsAsset;
+    bool bTriedHands = false;
+    void UpdateFirearmBody(const AVSCharacter& Pawn, float DeltaTime);
     bool EnterKnifeMode();
+    float GaitPhase = 0.0f;
+    float GaitWeight = 0.0f;
+    float RunWeight = 0.0f;
+    float TravelYaw = 0.0f;
+    float Breathing = 0.0f;
+    float RaiseAge = 0.0f;
+    bool bReverse = false;
 
     TWeakObjectPtr<USkeletalMeshComponent> Body;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> Hold;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> Walk;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> Run;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> PistolHold;
-    UPROPERTY(Transient) TObjectPtr<UAnimSequence> Current;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> KnifeHold;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> KnifeWalk;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> KnifeRun;

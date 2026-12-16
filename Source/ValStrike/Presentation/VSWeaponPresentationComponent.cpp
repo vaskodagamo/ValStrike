@@ -1,5 +1,7 @@
 #include "VSWeaponPresentationComponent.h"
 
+#include "VSCharacterPresentationComponent.h"
+#include "VSFirearmPoses.h"
 #include "../VSCharacter.h"
 #include "../Combat/VSHealthComponent.h"
 #include "../Combat/VSWeaponComponent.h"
@@ -9,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -90,12 +93,13 @@ bool UVSWeaponPresentationComponent::Initialize(AVSCharacter* Pawn, USceneCompon
         if (!BodyAsset->FindSocket(Socket)) { return false; }
     }
     Character = Pawn;
+    CharacterView = Pawn->FindComponentByClass<UVSCharacterPresentationComponent>();
     const VSRiflePresentation::Update Initial = State.Initialize(ReadSnapshot());
     bVisible = Initial.visible;
     bReloading = Initial.reloading;
     // A late attachment in an ongoing reload holds the withdrawn pose; it does
     // not replay an old reload-start animation or invent an authoritative timer.
-    ReloadAge = bReloading ? 0.4f : 0.0f;
+    ReloadWeight = bReloading ? 1.0f : 0.0f;
     // A late attachment mid-equip raises over the full duration; the true start is unknown.
     EquipAge = 0;
     EquipBlend = 1;
@@ -127,6 +131,8 @@ bool UVSWeaponPresentationComponent::Initialize(AVSCharacter* Pawn, USceneCompon
 void UVSWeaponPresentationComponent::Uninitialize()
 {
     SetComponentTickEnabled(false);
+    if (CharacterView.IsValid()) { CharacterView->HideFirearmHands(FirstPersonBody); }
+    CharacterView.Reset();
     for (UStaticMeshComponent* Visual : {FirstPersonFlash.Get(), FirstPersonSlide.Get(), FirstPersonMagazine.Get(), FirstPersonBody.Get(),
         WorldFlash.Get(), WorldSlide.Get(), WorldMagazine.Get(), WorldBody.Get()})
     {
@@ -141,7 +147,8 @@ void UVSWeaponPresentationComponent::Uninitialize()
     Character.Reset();
     State = VSRiflePresentation::State();
     MuzzleFlash = VSMuzzleFlash::State();
-    KickRemaining = ReloadAge = EquipAge = 0;
+    KickRemaining = EquipAge = 0;
+    BreathPhase = StepPhase = Travel = Strafe = ReloadWeight = 0;
     EquipBlend = 1;
     bVisible = bReloading = false;
     ShotPulseCount = ReloadStartCount = 0;
@@ -167,8 +174,9 @@ void UVSWeaponPresentationComponent::TickComponent(float DeltaTime, ELevelTick T
     if (!bVisible)
     {
         MuzzleFlash.Clear();
-        KickRemaining = ReloadAge = EquipAge = 0;
+        KickRemaining = EquipAge = 0;
         EquipBlend = 1;
+        BreathPhase = StepPhase = Travel = Strafe = ReloadWeight = 0;
     }
     else
     {
@@ -179,9 +187,13 @@ void UVSWeaponPresentationComponent::TickComponent(float DeltaTime, ELevelTick T
             MuzzleFlash.Trigger(Current.shots, FlashDuration);
             KickRemaining = 1.0f;
         }
-        if (Update.reloadStarted) { ++ReloadStartCount; ReloadAge = 0; }
-        if (bReloading) { ReloadAge += DeltaTime; MuzzleFlash.Clear(); KickRemaining = 0; }
-        else { ReloadAge = 0; }
+        if (Update.reloadStarted) { ++ReloadStartCount; }
+        if (bReloading) { MuzzleFlash.Clear(); KickRemaining = 0; }
+        // Ease the whole assembly home together unless a new pulse takes priority.
+        if (Update.shotPulse) { ReloadWeight = 0.0f; }
+        ReloadWeight = FMath::FInterpConstantTo(ReloadWeight, bReloading ? 1.0f : 0.0f,
+            DeltaTime, bReloading ? 3.5f : 6.0f);
+        if (IsFirstPersonView()) { UpdateViewMotion(DeltaTime); }
         // Raise from a lowered pose over the equip time, timed from when this
         // view first observed the equip: the key press on the predicting owner,
         // the replicated switch (with its delay) for observers.
@@ -201,19 +213,54 @@ void UVSWeaponPresentationComponent::TickComponent(float DeltaTime, ELevelTick T
     ApplyPose();
 }
 
+void UVSWeaponPresentationComponent::UpdateViewMotion(float DeltaSeconds)
+{
+    const AVSCharacter* Pawn = Character.Get();
+    const UCharacterMovementComponent* Movement = Pawn->GetCharacterMovement();
+    const FVector Velocity = Movement && Movement->IsMovingOnGround() ? Pawn->GetVelocity() : FVector::ZeroVector;
+    const float Speed = Velocity.Size2D();
+    const float Response = 1.0f - FMath::Exp(-12.0f * DeltaSeconds);
+    Travel = FMath::Lerp(Travel, FMath::Clamp(Speed / 420.0f, 0.0f, 1.0f), Response);
+    const float Lateral = FVector::DotProduct(Velocity, Pawn->GetActorRightVector());
+    Strafe = FMath::Lerp(Strafe, FMath::Clamp(Lateral / 420.0f, -1.0f, 1.0f), Response);
+    const float Stride = FMath::Lerp(143.0f, 182.0f, FMath::SmoothStep(160.0f, 260.0f, Speed));
+    StepPhase = FMath::Fmod(StepPhase + UE_TWO_PI * DeltaSeconds * Speed / Stride, UE_TWO_PI);
+    BreathPhase = FMath::Fmod(BreathPhase + UE_TWO_PI * DeltaSeconds / 3.8f, UE_TWO_PI);
+}
+
 void UVSWeaponPresentationComponent::ApplyPose()
 {
     if (!Character.IsValid() || !FirstPersonBody || !WorldBody) { return; }
     const bool bFirstPerson = IsFirstPersonView();
-    const float ReloadBlend = bReloading ? FMath::Clamp(ReloadAge / 0.3f, 0.0f, 1.0f) : 0;
+    const float ReloadBlend = GetReloadWeight();
     const float Lowered = 1.0f - FMath::SmoothStep(0.0f, 1.0f, EquipBlend);
+    const bool bPistol = Slot == EVSWeaponSlot::Pistol;
+    bool bHands = false;
+    if (UVSCharacterPresentationComponent* View = CharacterView.Get())
+    {
+        if (bFirstPerson && bVisible) { bHands = View->ShowFirearmHands(FirstPersonBody, bPistol); }
+        else { View->HideFirearmHands(FirstPersonBody); }
+    }
     // All motion is relative mesh presentation. Camera/control/trace aim is untouched.
     for (UStaticMeshComponent* Body : {FirstPersonBody.Get(), WorldBody.Get()})
     {
         const bool bFP = Body == FirstPersonBody;
-        FTransform Pose = bFP ? FirstPersonGrip : ActiveWorldGrip;
-        Pose.AddToTranslation(FVector(-KickBack * KickRemaining, 0, -3.0f * ReloadBlend - 14.0f * Lowered));
-        Pose.SetRotation(Pose.GetRotation() * FRotator(KickPitch * KickRemaining - 12.0f * ReloadBlend - 30.0f * Lowered, 0, -8.0f * ReloadBlend).Quaternion());
+        FTransform Pose = bFP ? (bHands ? VSFirearmPoses::Frame(bPistol) : FirstPersonGrip) : ActiveWorldGrip;
+        // A fitted world model follows the animated hand. Applying the camera-space
+        // raise here as well used to pull the mesh 14 cm away from the fingers.
+        if (bFP || Body->GetAttachSocketName().IsNone())
+        {
+            const float Move = bFP ? Travel * (1.0f - ReloadBlend) * (1.0f - Lowered) : 0.0f;
+            const float Sway = Move * FMath::Sin(StepPhase);
+            const float Bob = Move * FMath::Sin(2.0f * StepPhase - 0.6f);
+            const float Breath = bFP ? FMath::Sin(BreathPhase) * (1.0f - Travel) : 0.0f;
+            const float Lean = bFP ? Strafe : 0.0f;
+            Pose.AddToTranslation(FVector(-KickBack * KickRemaining - 1.5f * ReloadBlend,
+                0.52f * Sway - 0.65f * Lean, 0.34f * Bob + 0.11f * Breath - 3.0f * ReloadBlend - 14.0f * Lowered));
+            const FRotator Rotation(KickPitch * KickRemaining + 0.27f * Bob + 0.09f * Breath
+                - 12.0f * ReloadBlend - 30.0f * Lowered, -0.32f * Sway, -8.0f * ReloadBlend + 1.6f * Lean + 0.5f * Sway);
+            Pose.SetRotation(Pose.GetRotation() * Rotation.Quaternion());
+        }
         Body->SetRelativeTransform(Pose);
         Body->SetVisibility(bVisible && (bFP ? bFirstPerson : !bFirstPerson), false);
     }
