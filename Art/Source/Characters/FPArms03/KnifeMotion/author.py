@@ -60,8 +60,6 @@ play('Idle', 1)
 sc.render.fps = 60
 sc.render.fps_base = 1
 rest = {b.name: b.matrix.copy() for b in bones}
-basis = {b.name: b.matrix_basis.copy() for b in bones}
-model = prop.matrix_world.copy()
 trans = Matrix.Translation
 
 # Current runtime framing D, expressed in the source space (+Y left).
@@ -77,7 +75,7 @@ def aim(o, target):
     o.rotation_euler = (Vector(target) - o.location).to_track_quat('-Z', 'Y').to_euler()
 
 sc.render.engine = 'CYCLES'
-sc.cycles.samples = 6
+sc.cycles.samples = 5
 sc.cycles.use_denoising = True
 sc.render.use_persistent_data = True
 sc.render.resolution_percentage = 100
@@ -162,8 +160,8 @@ def setpose(r, l, curl=0):
 
 # Keys use zero-based ticks at 60 fps. Each side gives camera-space xyz (cm),
 # yaw/pitch/roll (degrees) and a forearm direction. The left has extra finger curl.
-R0 = (36, -16, -8.4, 87, 14, 177, 17, 6, 14)
-L0 = (34, 13, -15.6, -26, 10, 26, 17, -8, 8, -.52)
+R0 = (35, -14, -8.1, 86, 14, 182, 17, 6, 14)
+L0 = (34, 15, -15.4, -22, 10, 26, 17, -8, 8, -.76)
 slash = [
     (0, R0),
     (3, (33, -18, -7, 77, 19, 173, 16, 2, 14)),
@@ -172,7 +170,7 @@ slash = [
     (12, (38, -6, -1.7, 108, -5, 169, 16, 11, 13)),
     (15, (36, -3, -1.7, 112, -3, 173, 15, 12, 12)),
     (20, (33, -7, -4.2, 100, 8, 181, 16, 10, 11)),
-    (28, (36, -16.5, -8.7, 86, 13, 179, 17, 6, 14)),
+    (28, (35, -14.6, -8.2, 86, 16, 183, 17, 6, 14)),
     (33, R0)
 ]
 stab = [
@@ -185,7 +183,7 @@ stab = [
     (22, (45, -8.3, -4, 29, 8, 160, 13, 3, 20)),
     (29, (40, -10, -5.7, 41, 10, 165, 14, 4, 18)),
     (39, (34, -14.5, -6.8, 68, 16, 172, 16, 3, 15)),
-    (48, (36, -16.3, -8.6, 88, 13, 177, 17, 6, 14)),
+    (48, (35, -14.4, -8.2, 88, 16, 182, 17, 6, 14)),
     (54, R0)
 ]
 lslash = [
@@ -211,7 +209,7 @@ equip = [
     (7, (33, -13, -4.8, 73, 24, 176, 17, 3, 14)),
     (12, (31, -14, -6, 74, 16, 180, 18, 4, 13)),
     (17, (32, -15, -5, 80, 22, 177, 17, 4, 14)),
-    (20, (35, -16.6, -8.7, 85, 11, 175, 17, 5, 14)),
+    (20, (35, -14.8, -8.4, 85, 15, 179, 17, 5, 14)),
     (24, R0)
 ]
 lequip = [
@@ -222,18 +220,15 @@ lequip = [
 ]
 inspect = [
     (0, R0),
-    (7, (35, -16, -8, 84, 11, 175, 17, 5, 14)),
-    (22, (29, -10, -2.8, 93, 26, 174, 15, 7, 17)),
-    (36, (28, -9.5, -2.9, 95, 24, 192, 17, 7, 15)),
-    (46, (29, -10, -3, 89, 29, 206, 18, 6, 13)),
-    (60, (32, -10, -5, 91, 46, 242, 19, 7, 10)),
-    (74, (33, -9, -6.5, 87, 64, 304, 16, 17, 6)),
-    (84, (32, -8, -7, 84, 67, 326, 14, 19, 5)),
-    (99, (32, -8.5, -6.5, 90, 64, 320, 14, 19, 5)),
-    (107, (33, -9, -6.8, 92, 62, 309, 15, 17, 6)),
-    (119, (34, -11, -5.4, 92, 47, 249, 19, 8, 9)),
-    (132, (34, -15, -6.5, 86, 21, 181, 17, 5, 14)),
-    (139, (36, -16.2, -8.7, 87, 13, 176, 17, 6, 14)),
+    (7, (35, -14.7, -8.1, 84, 14, 180, 17, 5, 14)),
+    (22, (31, -10.7, -3.2, 92, 23, 180, 16, 5, 16)),
+    (35, (29, -8.8, -2.35, 97, 25, 187, 16, 6, 16)),
+    (52, (28.5, -8.1, -2.5, 99, 22, 195, 17, 7, 15)),
+    (68, (29.5, -8.5, -2.25, 96, 25, 192, 17, 7, 15)),
+    (88, (31, -10, -3.2, 88, 34, 169, 16, 3, 17)),
+    (102, (32, -11.2, -3.55, 86, 36, 166, 15, 2, 18)),
+    (115, (32, -11.8, -3.65, 87, 34, 170, 15, 3, 18)),
+    (135, (35, -14.3, -8.2, 87, 16, 182, 17, 6, 14)),
     (144, R0)
 ]
 linspect = [
@@ -271,6 +266,34 @@ def ease(keys, t):
     return tuple(((1 - u) ** 2 * ((1 + 2 * u) * p + dt * u * slope(i, j)) + u * u * ((3 - 2 * u) * q + dt * (u - 1) * slope(i + 1, j)) for j, (p, q) in enumerate(zip(x, y))))
 
 paths = {'Inspect': (inspect, linspect), 'Slash': (slash, lslash), 'Stab': (stab, lstab), 'Equip': (equip, lequip)}
+
+
+def fit_glove():
+    """Solve the closed grip once in model space so the hand and handle stay together."""
+    current = prop.matrix_world.copy()
+    bones['weapon_socket_r'].matrix = current @ trans(Vector((-2.75, 0, -.08))) @ socket.inverted()
+    refresh()
+    # Carry the thumb around the far side. Each joint keeps its original length.
+    targets = [(4, -3.3, 3.22), (4.05, -.4, 3.32), (3.36, 2.3, 2.48)]
+    for i, point in enumerate(targets, 1):
+        bone = bones[f'thumb_{i:02d}_r']
+        delta = (bone.tail - bone.head).rotation_difference(prop.matrix_world @ Vector(point) - bone.head)
+        pos = bone.head.copy()
+        bone.matrix = trans(pos) @ delta.to_matrix().to_4x4() @ trans(-pos) @ bone.matrix
+        bpy.context.view_layer.update()
+    adjustments = {'index': (1, 2, -1), 'middle': (0, 2.3, -2),
+                   'ring': (-1.6, 1.7, 0), 'pinky': (-5.6, -.28, -2)}
+    for digit, values in adjustments.items():
+        for i, degrees in enumerate(values, 1):
+            b = bones[f'{digit}_{i:02d}_r']
+            b.matrix_basis = b.matrix_basis @ rotate('X', -degrees)
+    refresh()
+
+
+# Cache the new grip in the rest action's local transforms before moving either arm.
+fit_glove()
+basis = {b.name: b.matrix_basis.copy() for b in bones}
+model = prop.matrix_world.copy()
 
 
 def candidate(kind, t):
