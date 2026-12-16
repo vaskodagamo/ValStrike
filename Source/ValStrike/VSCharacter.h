@@ -199,6 +199,9 @@ private:
     TObjectPtr<UInputAction> EquipKnifeAction;
 
     UPROPERTY(Transient)
+    TObjectPtr<UInputAction> InspectKnifeAction;
+
+    UPROPERTY(Transient)
     TObjectPtr<UInputAction> EquipLastAction;
 
     TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> InputSubsystem;

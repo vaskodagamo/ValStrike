@@ -42,7 +42,7 @@ namespace
 }
 
 const FName UVSKnifePresentationComponent::ArmsKnifeBone(TEXT("weapon_socket_r"));
-// first_person.offset_on_weapon_socket_r: constant over every frame of all five clips.
+// first_person.offset_on_weapon_socket_r: constant across clips, including the animated equip socket.
 const FTransform UVSKnifePresentationComponent::FirstPersonKnifeOffset(
     FQuat(0.0, -0.948683, -0.316228, 0.0).GetNormalized(), FVector(-1.5, -6.88, -1.16));
 const FName UVSKnifePresentationComponent::WorldKnifeBone(TEXT("hand_r"));
@@ -56,13 +56,15 @@ UVSKnifePresentationComponent::UVSKnifePresentationComponent()
     PrimaryComponentTick.bStartWithTickEnabled = false;
     PrimaryComponentTick.TickGroup = TG_PrePhysics;
     SetIsReplicatedByDefault(false);
+    const TCHAR* MotionFolder = TEXT("/KnifeMotion");
     ArmsAsset = KnifePresentationAsset<USkeletalMesh>(KnifePresentationArmsRoot, TEXT("SK_FPArms03_KnifePilot"));
     KnifeAsset = KnifePresentationAsset<UStaticMesh>(TEXT("/Game/Art/Weapons/Knife01"), TEXT("SM_VS_Knife01"), TEXT("/Meshes"));
-    ArmsEquipAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeEquip"), TEXT("/Animations"));
-    ArmsIdleAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeIdle"), TEXT("/Animations"));
-    ArmsLocomotionAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeLocomotion"), TEXT("/Animations"));
-    ArmsSlashAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeSlash"), TEXT("/Animations"));
-    ArmsStabAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeStab"), TEXT("/Animations"));
+    ArmsEquipAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeEquip"), MotionFolder);
+    ArmsIdleAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeIdle"), MotionFolder);
+    ArmsLocomotionAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeLocomotion"), MotionFolder);
+    ArmsSlashAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeSlash"), MotionFolder);
+    ArmsStabAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeStab"), MotionFolder);
+    ArmsInspectAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeInspect"), MotionFolder);
 }
 
 bool UVSKnifePresentationComponent::Initialize(AVSCharacter* InCharacter, USceneComponent* FirstPersonAnchor, USkeletalMeshComponent* Body)
@@ -78,7 +80,9 @@ bool UVSKnifePresentationComponent::Initialize(AVSCharacter* InCharacter, UScene
     ArmsLocomotion = ArmsLocomotionAsset.LoadSynchronous();
     ArmsSlash = ArmsSlashAsset.LoadSynchronous();
     ArmsStab = ArmsStabAsset.LoadSynchronous();
+    ArmsInspect = ArmsInspectAsset.LoadSynchronous();
     if (!ArmsMesh || !Knife || !ArmsEquip || !ArmsIdle || !ArmsLocomotion || !ArmsSlash || !ArmsStab) { return false; }
+    if (!ArmsInspect) { UE_LOG(LogVSKnifePresentation, Warning, TEXT("Missing knife inspect clip")); }
     if (!Events.Bind(InCharacter)) { return false; }
     Character = InCharacter;
     BodyPresentation = Owner->FindComponentByClass<UVSCharacterPresentationComponent>();
@@ -177,6 +181,21 @@ void UVSKnifePresentationComponent::PlayArms(UAnimSequence* Clip, bool bLoop)
     }
 }
 
+void UVSKnifePresentationComponent::Inspect()
+{
+    const AVSCharacter* Pawn = Character.Get();
+    if (!Pawn || !Arms || !ArmsInspect || !IsFirstPersonView() || !Events.IsKnifeShown()
+        || !Pawn->CanMatchCombat() || ArmsActionRemaining > 0.0f
+        || Pawn->GetLoadoutComponent()->GetKnifeReadiness() != EVSWeaponReadiness::Ready)
+    {
+        return;
+    }
+    // Local only. Normal cues can interrupt immediately without shifting gameplay timers.
+    PlayArms(ArmsInspect, false);
+    ArmsActionRemaining = ArmsInspect->GetPlayLength();
+    UE_LOG(LogVSKnifePresentation, Log, TEXT("Inspect %s (%.2f s)"), *ArmsInspect->GetPathName(), ArmsActionRemaining);
+}
+
 void UVSKnifePresentationComponent::HandleCue(const FVSKnifeCueEvent& Event)
 {
     UVSCharacterPresentationComponent* Body = BodyPresentation.Get();
@@ -228,6 +247,10 @@ void UVSKnifePresentationComponent::TickComponent(float DeltaTime, ELevelTick Ti
     }
     if (WorldKnife) { WorldKnife->SetVisibility(bShown && !bFirstPerson, false); }
     if (!bShown) { ArmsActionRemaining = 0.0f; return; }
+    if (!bFirstPerson && Arms && ArmsInspect && Arms->GetAnimation() == ArmsInspect)
+    {
+        ArmsActionRemaining = 0.0f;
+    }
     if (ArmsActionRemaining > 0.0f)
     {
         ArmsActionRemaining -= DeltaTime;

@@ -320,6 +320,7 @@ void AVSCharacter::CreateInputMappings()
     EquipRifleAction = MakeAction(TEXT("EquipRifle"), EInputActionValueType::Boolean);
     EquipPistolAction = MakeAction(TEXT("EquipPistol"), EInputActionValueType::Boolean);
     EquipKnifeAction = MakeAction(TEXT("EquipKnife"), EInputActionValueType::Boolean);
+    InspectKnifeAction = MakeAction(TEXT("InspectKnife"), EInputActionValueType::Boolean);
     EquipLastAction = MakeAction(TEXT("EquipLast"), EInputActionValueType::Boolean);
 
     const auto MapMovementKey = [this](FKey Key, bool bNegate, bool bUseYAxis)
@@ -351,6 +352,7 @@ void AVSCharacter::CreateInputMappings()
     MovementMapping->MapKey(EquipRifleAction, EKeys::One);
     MovementMapping->MapKey(EquipPistolAction, EKeys::Two);
     MovementMapping->MapKey(EquipKnifeAction, EKeys::Three);
+    MovementMapping->MapKey(InspectKnifeAction, EKeys::F);
     MovementMapping->MapKey(EquipLastAction, EKeys::Q);
 }
 
@@ -394,6 +396,7 @@ void AVSCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
     Input->BindAction(EquipRifleAction, ETriggerEvent::Started, this, &AVSCharacter::EquipRifle);
     Input->BindAction(EquipPistolAction, ETriggerEvent::Started, this, &AVSCharacter::EquipPistol);
     Input->BindAction(EquipKnifeAction, ETriggerEvent::Started, this, &AVSCharacter::EquipKnife);
+    Input->BindAction(InspectKnifeAction, ETriggerEvent::Started, KnifePresentation.Get(), &UVSKnifePresentationComponent::Inspect);
     Input->BindAction(EquipLastAction, ETriggerEvent::Started, this, &AVSCharacter::EquipLast);
 
     PlayerController->SetInputMode(FInputModeGameOnly());

@@ -12,6 +12,14 @@
 #include "VSPlayerController.h"
 #include "ValStrike.h"
 #include "Server/VSServerSubsystem.h"
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+#include "Combat/VSHealthComponent.h"
+#include "Combat/VSWeaponLoadoutComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "TimerManager.h"
+#endif
 
 AVSGameMode::AVSGameMode()
 {
@@ -19,6 +27,63 @@ AVSGameMode::AVSGameMode()
     HUDClass = AVSHUD::StaticClass();
     PlayerControllerClass = AVSPlayerController::StaticClass();
 }
+
+void AVSGameMode::BeginPlay()
+{
+    Super::BeginPlay();
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+    if (GetNetMode() == NM_Standalone && GetClass() == AVSGameMode::StaticClass()
+        && GetWorld()->GetMapName().EndsWith(TEXT("VS_Graybox"))
+        && FParse::Param(FCommandLine::Get(), TEXT("VSPracticeTarget")))
+    {
+        GetWorldTimerManager().SetTimer(PracticeTimer, this, &AVSGameMode::SpawnPracticeTarget, 0.8f, false);
+    }
+#endif
+}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+void AVSGameMode::SpawnPracticeTarget()
+{
+    if (PracticeSpawn.Equals(FTransform::Identity))
+    {
+        const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+        AVSCharacter* Player = PC ? Cast<AVSCharacter>(PC->GetPawn()) : nullptr;
+        if (!Player)
+        {
+            GetWorldTimerManager().SetTimer(PracticeTimer, this, &AVSGameMode::SpawnPracticeTarget, 0.5f, false);
+            return;
+        }
+        // All four graybox starts face an open lane with the floor at Z=0.
+        const FRotator Facing(0.0, Player->GetActorRotation().Yaw, 0.0);
+        FVector Location = Player->GetActorLocation() + Facing.Vector() * 300.0;
+        Location.Z = Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.0;
+        PracticeSpawn = FTransform(Facing + FRotator(0.0, 180.0, 0.0), Location);
+        Player->GetLoadoutComponent()->RequestEquip(EVSEquipRequest::Knife);
+    }
+
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
+    AVSCharacter* Target = GetWorld()->SpawnActor<AVSCharacter>(
+        AVSCharacter::StaticClass(), PracticeSpawn, Params);
+    if (!Target)
+    {
+        // Wait for the spot to clear if the player is standing on it.
+        GetWorldTimerManager().SetTimer(PracticeTimer, this, &AVSGameMode::SpawnPracticeTarget, 1.0f, false);
+        return;
+    }
+    UE_LOG(LogValStrike, Log, TEXT("Practice target %s ready at %s"), *Target->GetName(), *Target->GetActorLocation().ToString());
+    Target->GetHealthComponent()->OnLifeStateChanged.AddWeakLambda(this, [this, Target]()
+    {
+        if (!Target->GetHealthComponent()->IsAlive())
+        {
+            Target->SetActorEnableCollision(false);
+            Target->SetActorHiddenInGame(true);
+            Target->SetLifeSpan(0.2f);
+            GetWorldTimerManager().SetTimer(PracticeTimer, this, &AVSGameMode::SpawnPracticeTarget, 2.0f, false);
+        }
+    });
+}
+#endif
 
 AActor* AVSGameMode::ChoosePlayerStart_Implementation(AController* Player)
 {

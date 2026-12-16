@@ -42,6 +42,7 @@ public:
     // only when it carries the native UrbanEntry skeleton).
     bool Initialize(AVSCharacter* Character, USceneComponent* FirstPersonAnchor, USkeletalMeshComponent* Body);
     void Uninitialize();
+    void Inspect();
     bool IsInitialized() const { return Character.IsValid(); }
     bool IsKnifeShown() const { return Events.IsKnifeShown(); }
     const USkeletalMeshComponent* GetFirstPersonArms() const { return Arms; }
@@ -72,6 +73,8 @@ protected:
     TSoftObjectPtr<UAnimSequence> ArmsSlashAsset;
     UPROPERTY(EditDefaultsOnly, Category = "Knife Presentation")
     TSoftObjectPtr<UAnimSequence> ArmsStabAsset;
+    UPROPERTY(EditDefaultsOnly, Category = "Knife Presentation")
+    TSoftObjectPtr<UAnimSequence> ArmsInspectAsset;
     // Arm component offset from the (unchanged, 90 degree) first-person camera. ART-26's
     // source framing was (+20, 0, -5); INT-ART-05 moves the same-scale arms 8 cm forward,
     // 3 cm right and 5 cm down (candidate D, knife-rifle-acceptance/fp-framing): measured
@@ -96,8 +99,9 @@ private:
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsLocomotion;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsSlash;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsStab;
+    UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsInspect;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsCurrent;
-    // Seconds left of a one-shot first-person clip (equip/attack) before idle/locomotion.
+    // Seconds left of a one-shot first-person clip (equip, attack or inspect) before idle/locomotion.
     float ArmsActionRemaining = 0.0f;
 };
 
