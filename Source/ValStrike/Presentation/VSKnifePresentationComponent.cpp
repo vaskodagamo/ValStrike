@@ -177,7 +177,7 @@ void UVSKnifePresentationComponent::PlayArms(UAnimSequence* Clip, bool bLoop)
     if (!bLoop || Clip != ArmsCurrent)
     {
         Arms->PlayAnimation(Clip, bLoop);
-        ArmsCurrent = bLoop ? Clip : nullptr;
+        ArmsCurrent = Clip;
     }
 }
 
@@ -247,7 +247,7 @@ void UVSKnifePresentationComponent::TickComponent(float DeltaTime, ELevelTick Ti
     }
     if (WorldKnife) { WorldKnife->SetVisibility(bShown && !bFirstPerson, false); }
     if (!bShown) { ArmsActionRemaining = 0.0f; return; }
-    if (!bFirstPerson && Arms && ArmsInspect && Arms->GetAnimation() == ArmsInspect)
+    if (!bFirstPerson && ArmsInspect && ArmsCurrent == ArmsInspect)
     {
         ArmsActionRemaining = 0.0f;
     }
