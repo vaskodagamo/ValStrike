@@ -228,7 +228,7 @@ void UVSWeaponPresentationComponent::UpdateViewMotion(float DeltaSeconds)
     const FVector Velocity = Pawn->GetVelocity();
     const FRotator View = Pawn->GetBaseAimRotation();
     Motion.Advance(DeltaSeconds, Movement && Movement->IsMovingOnGround(), Velocity.Size2D(),
-        FVector::DotProduct(Velocity, Pawn->GetActorRightVector()), Velocity.Z, View.Yaw, View.Pitch);
+        FVector::DotProduct(Velocity, Pawn->GetActorRightVector()), Velocity.Z, View.Yaw, View.Pitch, Pawn->IsCrouched());
     BreathPhase = FMath::Fmod(BreathPhase + UE_TWO_PI * DeltaSeconds / 3.8f, UE_TWO_PI);
 }
 
@@ -262,7 +262,7 @@ void UVSWeaponPresentationComponent::ApplyPose()
             const float Lean = bFP ? Motion.Strafe : 0.0f;
             const float YawLag = bFP ? Motion.Yaw : 0.0f;
             const float PitchLag = bFP ? Motion.Pitch : 0.0f;
-            const float Dip = bFP ? Motion.Landing : 0.0f;
+            const float Dip = bFP ? Motion.Landing - Motion.Stance : 0.0f;
             Pose.AddToTranslation(FVector(-KickBack * Pulse.Kick - 1.5f * ReloadBlend,
                 0.44f * Sway - 0.55f * Lean - 0.45f * YawLag,
                 0.26f * Bob - Dip - 0.36f * PitchLag + 0.11f * Breath - 3.0f * ReloadBlend - 14.0f * Lowered));

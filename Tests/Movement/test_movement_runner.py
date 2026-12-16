@@ -210,6 +210,11 @@ def sample(t, **overrides):
         flight = arc(t, start, offset)
         if flight:
             s.update(feet=flight[0], vz=flight[1], grounded=False)
+    if t >= 42.2:
+        low = 42.30 <= t < 42.42 or 42.54 <= t < 42.66
+        flight = arc(t, 42.2, TUCK if low else 0)
+        if flight:
+            s.update(feet=flight[0], vz=flight[1], grounded=False, crouched=low)
     s.update(overrides)
     half = 56.0 if s["crouched"] else 88.0
     z = FLOOR_Z - 88.0 + s.pop("feet") + half
@@ -217,7 +222,7 @@ def sample(t, **overrides):
                 body_min_z=z - half, body_max_z=z - half + 2 * half, eye_z=z + (32.0 if s["crouched"] else 64.0))
 
 
-def evidence(mutate=None, done_t=42.5):
+def evidence(mutate=None, done_t=43.5):
     roles = {"server": (3, True), "driver": (2, False), "observer": (1, False)}
     result = {}
     for role, (net_role, authority) in roles.items():
@@ -264,6 +269,12 @@ class EvaluateTests(unittest.TestCase):
         cj = checks["driver: Ctrl+Space crouch-jump"]["detail"]
         self.assertAlmostEqual(cj["gain_cm"], 22.0, delta=3)
         self.assertGreater(cj["feet_apex_cm"], 155)
+
+    def test_repeated_tuck_must_not_lose_height_on_release(self):
+        def drift(item):
+            if 42.42 < item["t"] < 42.92 and not item["grounded"]:
+                item["z"] -= 10 if item["t"] < 42.66 else 20
+        self.assertIn("server: airborne crouch releases", failed(evidence(drift)))
 
     def test_bounds_for_rifle_speeds_and_jump_height(self):
         def scale(field, start, end, value):

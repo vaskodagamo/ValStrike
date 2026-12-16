@@ -15,14 +15,25 @@ struct Motion
     float Yaw = 0;
     float Pitch = 0;
     float Landing = 0;
+    float Stance = 0;
     float FallSpeed = 0;
     float LastYaw = 0;
     float LastPitch = 0;
     bool HasView = false;
 
-    void Advance(float Dt, bool Grounded, float Speed, float Lateral, float Vertical, float ViewYaw, float ViewPitch)
+    void Advance(float Dt, bool Grounded, float Speed, float Lateral, float Vertical, float ViewYaw, float ViewPitch, bool Low = false)
     {
         if (Dt <= 0) { return; }
+        // Once per rendered stance edge. Opposite transitions cancel residual
+        // motion instead of stacking a new offset on top of it.
+        if (HasView && WasLow != Low && Dt < .1f)
+        {
+            StanceImpulse = Low ? 40.f : -40.f;
+        }
+        WasLow = Low;
+        const float Settle = std::exp(-24.f * Dt);
+        Stance = (Stance + StanceImpulse * Dt) * Settle;
+        StanceImpulse *= Settle;
         const float Blend = 1 - std::exp(-15.f * Dt);
         Speed = Grounded ? Speed : 0;
         Travel += (std::clamp(Speed / 420.f, 0.f, 1.f) - Travel) * Blend;
@@ -57,6 +68,8 @@ struct Motion
 
 private:
     float LandingImpulse = 0;
+    float StanceImpulse = 0;
+    bool WasLow = false;
 };
 
 // Ease back ahead of an observed reload end. A late attachment has no start

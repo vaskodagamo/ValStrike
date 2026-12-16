@@ -276,7 +276,7 @@ void UVSKnifePresentationComponent::TickComponent(float DeltaTime, ELevelTick Ti
     const FVector Velocity = Pawn->GetVelocity();
     const FRotator View = Pawn->GetBaseAimRotation();
     Motion.Advance(DeltaTime, Pawn->GetCharacterMovement()->IsMovingOnGround(), Velocity.Size2D(),
-        FVector::DotProduct(Velocity, Pawn->GetActorRightVector()), Velocity.Z, View.Yaw, View.Pitch);
+        FVector::DotProduct(Velocity, Pawn->GetActorRightVector()), Velocity.Z, View.Yaw, View.Pitch, Pawn->IsCrouched());
     IdleTime = FMath::Fmod(IdleTime + DeltaTime, ArmsIdle->GetPlayLength());
     Pose.IdleTime = IdleTime;
     Pose.Gait = ArmsLocomotion;
@@ -305,7 +305,7 @@ void UVSKnifePresentationComponent::TickComponent(float DeltaTime, ELevelTick Ti
     // assembly together and leave control rotation and the gameplay eye alone.
     const float Free = 1.f - FMath::Max(Pose.ActionWeight, Pose.PreviousWeight);
     const FVector Offset(0, -.32f * Motion.Yaw - .23f * Motion.Strafe,
-        -.24f * Motion.Pitch - .55f * Motion.Landing);
+        -.24f * Motion.Pitch - .55f * Motion.Landing + .8f * Motion.Stance);
     Arms->SetRelativeLocation(ArmsFromCamera.GetLocation() + Free * Offset);
 }
 

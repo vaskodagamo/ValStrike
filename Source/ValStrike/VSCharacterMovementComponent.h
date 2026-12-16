@@ -4,6 +4,14 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "VSCharacterMovementComponent.generated.h"
 
+// Correction-only extension. Good-move acknowledgements keep their existing payload.
+struct FVSStanceResponse final : FCharacterMoveResponseDataContainer
+{
+    bool Serialize(UCharacterMovementComponent& Movement, FArchive& Ar, UPackageMap* PackageMap) override;
+    uint8 Crouched = 0;
+    float TuckDistance = 0;
+};
+
 /**
  * CharacterMovement with ValStrike movement feel (VSMovementRules):
  * - Weapon weight: walking and falling max speed scale with the equipped weapon.
@@ -21,9 +29,26 @@ class VALSTRIKE_API UVSCharacterMovementComponent : public UCharacterMovementCom
     GENERATED_BODY()
 
 public:
+    UVSCharacterMovementComponent();
     virtual float GetMaxSpeed() const override;
     virtual bool CanAttemptJump() const override;
     virtual void Crouch(bool bClientSimulation = false) override;
 
+    virtual void UnCrouch(bool bClientSimulation = false) override;
+    virtual void OnTeleported() override;
     float GetWeaponSpeedMultiplier() const;
+
+protected:
+    virtual void OnMovementModeChanged(EMovementMode PreviousMode, uint8 PreviousCustomMode) override;
+    using Super::ServerMoveHandleClientError;
+    virtual void ServerMoveHandleClientError(float Stamp, float DeltaTime, const FVector& Accel,
+        const FVector& Location, FMovementBaseInterfaceData* Base, FName Bone, uint8 Mode) override;
+    using Super::OnClientCorrectionReceived;
+    virtual void OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float Stamp,
+        FVector Location, FVector NewVelocity, FMovementBaseInterfaceData* Base, FName Bone, bool bHasBase,
+        bool bRelative, uint8 Mode, FVector Gravity) override;
+
+private:
+    FVSStanceResponse StanceResponse;
+    float TuckDistance = 0;
 };

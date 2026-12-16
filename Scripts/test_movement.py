@@ -154,7 +154,7 @@ AIR_SPEED_MAX = 445  # Pistol max plus 3 %: neither air nor landing may gain spe
 CROUCH_JUMP_FEET = (145, 170)
 CROUCH_JUMP_GAIN = (15, 30)
 RUNNING_JUMP_HEIGHT_TOLERANCE = 8
-FEEL_DONE_AFTER = 42.0
+FEEL_DONE_AFTER = 43.2
 
 
 def feel_checks(data, samples, floor, height):
@@ -215,6 +215,20 @@ def feel_checks(data, samples, floor, height):
     result.append(("held-crouch jump", len(held) >= 1 and all(i["crouched"] and i["grounded"] for i in held) and
                    within(held_cj, CROUCH_JUMP_FEET),
                    {"crouched_samples": len(held), "feet_apex_cm": held_cj}))
+    # For owner and authority, z + v²/2g recovers the unmodified jump apex
+    # at any instant despite a shift in the input timeline. Proxy interpolation
+    # deliberately decouples displayed position from replicated velocity.
+    flight = [i for i in window(42.2, 43.15) if not i["grounded"]]
+    if not samples or samples[0].get("net_role") != 1:
+        low, releases, errors = False, 0, []
+        for item in flight:
+            if low and not item["crouched"]:
+                releases += 1
+            low = item["crouched"]
+            if releases and not low and floor is not None:
+                errors.append(abs(item["z"] - floor + item["vz"]**2 / (2 * 1955.56) - 139.33))
+        result.append(("airborne crouch releases", releases == 2 and len(errors) >= 2 and max(errors) < 5,
+                       {"releases": releases, "apex_error_cm": max(errors, default=None)}))
     done = [i["t"] for i in data if i.get("event") == "done"]
     result.append(("feel stages completed", any(t >= FEEL_DONE_AFTER for t in done), {"done_t": done}))
     return result

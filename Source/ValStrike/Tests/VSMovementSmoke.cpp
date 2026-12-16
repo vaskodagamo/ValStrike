@@ -215,18 +215,19 @@ private:
             Key(PC, EKeys::LeftShift, Time >= 3.0 && Time < 5.0, bWalk);
             Key(PC, EKeys::Two, During(Time, {{32.5, 32.6}}), bPistol);
             // Ctrl before Space within a tick: both reach the same predicted move.
-            Key(PC, EKeys::LeftControl, During(Time, {{5.5, 7.0}, {35.0, 36.2}, {38.6, 39.6}, {40.2, 41.7}}), bCrouch);
+            Key(PC, EKeys::LeftControl, During(Time, {{5.5, 7.0}, {35.0, 36.2}, {38.6, 39.6}, {40.2, 41.7},
+                {42.30, 42.42}, {42.54, 42.66}}), bCrouch);
             Key(PC, EKeys::W, During(Time, {{1.0, 2.5}, {3.0, 5.0}, {5.5, 7.0}, {11.8, 18.0}, {21.0, 24.0},
                 {28.0, 31.0}, {33.0, 34.6}, {36.6, 39.8}}), bForward);
             Key(PC, EKeys::SpaceBar, During(Time, {{8.0, 8.15}, {35.0, 35.15}, {37.2, 37.35}, {38.6, 38.75},
-                {40.7, 40.85}}), bJump);
+                {40.7, 40.85}, {42.20, 42.28}}), bJump);
         }
-        if (Time >= -1.0 && Time - LastSample >= 0.1)
+        if (Time >= -1.0 && Time - LastSample >= (Time >= 42.15 ? 0.02 : 0.1))
         {
             LastSample = Time;
             Sample(Driver, Time);
         }
-        if (Time >= 42.5)
+        if (Time >= 43.5)
         {
             Event(TEXT("done"), Time);
             bFinished = true;

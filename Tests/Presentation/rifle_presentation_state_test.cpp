@@ -177,6 +177,12 @@ int main()
         Check(View.Landing > .5f && View.Landing < 1, "bounded landing");
         View.Advance(.6f, true, 0, 0, 0, -179, 0);
         Check(View.Landing < .001f, "no repeat when grounded");
+        View.Advance(.04f, true, 0, 0, 0, 0, 0, true);
+        Check(View.Stance > .5f && View.Stance < .7f, "crouch hand follow-through");
+        View.Advance(.04f, true, 0, 0, 0, 0, 0, false);
+        Check(View.Stance < 0 && View.Stance > -.7f, "reversal cancels the last displacement");
+        View.Advance(.65f, true, 0, 0, 0, 0, 0, false);
+        Check(std::abs(View.Stance) < .001f, "no stance drift");
     }
     AttachmentAndRejoin();
     FirstObservationAndUnavailableState();
