@@ -63,7 +63,10 @@ def parser():
     host = actions.add_parser("host", help="one editor server and optional local clients")
     host.add_argument("--mode", choices=tuple(MODE_CLASSES), default="practice")
     host.add_argument("--port", type=ue.port, default=7777)
-    host.add_argument("--clients", type=int, choices=(0, 1, 2), default=1)
+    host.add_argument("--clients", type=int, choices=(0, 1, 2, 4), default=1,
+                      help="four local clients require --two-vs-two and bind the server to loopback")
+    host.add_argument("--two-vs-two", action="store_true",
+                      help="Site01 match only, wait for both teams to fill before preparation")
     join = actions.add_parser("join", help="client processes joining a validated host:port")
     join.add_argument("--address", required=True, type=ue.address)
     join.add_argument("--clients", type=int, choices=(1, 2), default=1)
@@ -141,6 +144,10 @@ def child_command(args, engine, root, host, role, log):
     argv = ue.command(parsed, engine, root, host)
     argv = [item for item in argv if not item.lower().startswith("-abslog=")]
     argv += [f"-abslog={log}", "-DisablePlugins=AndroidFileServer"]
+    if role == "server" and args.two_vs_two:
+        argv.append("-VSMatchMinimum=2")
+        if args.clients == 4:
+            argv.append("-multihome=127.0.0.1")
     if role != "server" and args.headless_clients:
         argv += ["-nullrhi", "-nosound", "-unattended"]
     return argv
@@ -207,7 +214,7 @@ def run_session(args, engine, root, output, check_stop):
         if args.action == "host":
             # Diagnostic only; the Unreal listener itself is the readiness proof.
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as port_probe:
-                port_probe.bind(("0.0.0.0", args.port))
+                port_probe.bind(("127.0.0.1" if args.clients == 4 else "0.0.0.0", args.port))
             launch("server")
             deadline = time.monotonic() + STARTUP_SECONDS
             while True:
@@ -271,6 +278,12 @@ def source_hashes(root):
 
 def main(argv=None, root=ROOT):
     args = parser().parse_args(argv)
+    if args.action == "host" and args.clients == 4 and not args.two_vs_two:
+        print("ERROR: four local clients require --two-vs-two.", file=sys.stderr)
+        return 2
+    if args.action == "host" and args.two_vs_two and args.mode != "match":
+        print("ERROR: --two-vs-two requires --mode match.", file=sys.stderr)
+        return 2
     if args.action == "host" and args.mode == "match" and args.map != "site01":
         print("ERROR: match mode requires --map site01 and the integrated match class.", file=sys.stderr)
         return 2

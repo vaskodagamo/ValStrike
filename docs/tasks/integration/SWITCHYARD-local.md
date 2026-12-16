@@ -50,3 +50,7 @@ The moving view shows a grey cube trailing the carrier with mirrored text. Own S
 ## FEEL-02 · macOS movement evidence
 
 The 5e2197c movement run with typical emulation missed the 80 ms jump window entirely. The driver went straight from t=42.198 to 42.313 and was running at roughly 10 Hz despite a 60 Hz cap. In the existing VSMovementSmoke.cpp only, request precise timers for the lifetime of the two Mac headless test clients and release on shutdown. No live client or server change. Retain all movement inputs, tolerances and packet settings. Rebuild and repeat the failed movement check. Other combined evidence remains on 5e2197c.
+
+## SET-05 · ordinary private session
+
+The existing Tests/Playtest/run_session.py host launches at most two local clients and its default match starts after two arrivals. Own this file and Tests/Playtest/test_session.py locally. Add opt-in --two-vs-two for Site01 match hosts to wait for both full teams with normal timings. Permit four local clients only with this option and bind that case to loopback. Keep the existing one/two-client defaults, native preflight, map restrictions, log checks and cleanup. No rules or native changes. Reuse session tests for flag confinement and the existing V3 launcher for four headless local joins. Record proof separately from the six-round scripted test.

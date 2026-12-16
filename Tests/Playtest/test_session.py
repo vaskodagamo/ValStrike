@@ -95,6 +95,21 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn("-nosound", rendered)
         self.assertEqual(command.call_args.args[0].address, "127.0.0.1:7861")
 
+    def test_full_roster_is_explicit_and_four_local_clients_stay_on_loopback(self):
+        for extra in (["--clients", "4", "--mode", "match"], ["--two-vs-two"],
+                      ["--two-vs-two", "--mode", "match", "--map", "graybox"]):
+            with self.subTest(extra=extra), redirect_stderr(io.StringIO()):
+                self.assertEqual(session.main(["host", "--map", "site01", *extra]), 2)
+        def command(args, role):
+            with patch.object(session.ue, "command", return_value=["editor"]):
+                return session.child_command(args, Path("Engine"), Path("."), "Mac", role, Path("test.log"))
+        local = self.args("--mode", "match", "--two-vs-two", "--clients", "4")
+        self.assertIn("-VSMatchMinimum=2", command(local, "server"))
+        self.assertIn("-multihome=127.0.0.1", command(local, "server"))
+        self.assertNotIn("-VSMatchMinimum=2", command(local, "client4"))
+        self.assertNotIn("-VSMatchMinimum=2", command(self.args("--mode", "match"), "server"))
+        self.assertNotIn("-multihome=127.0.0.1", command(self.args("--mode", "match", "--two-vs-two"), "server"))
+
     def test_missing_match_class_prevents_every_session_process(self):
         with tempfile.TemporaryDirectory(prefix="VS session failure ") as tmp:
             root = Path(tmp)
