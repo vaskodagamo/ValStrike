@@ -50,7 +50,8 @@ FULL_ROLES = ("server", "driver", "observer", "wing", "anchor")
 FULL_COMMON = ("rounds", "results", "fresh_pawns", "rematch", "recovered")
 FULL_CHECKS = {
     "server": FULL_COMMON + ("full_roster", "real_elimination", "reload", "moving_action",
-                             "cancel_action", "disconnect_drop", "retrieval", "late_spectator"),
+                             "cancel_action", "second_half_cancel", "return_histories",
+                             "disconnect_drop", "retrieval", "late_spectator"),
     **{role: FULL_COMMON + ("identity", "objective", "remote_motion", "interaction_filter")
        for role in FULL_ROLES[1:]},
 }

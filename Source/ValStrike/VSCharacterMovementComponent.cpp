@@ -8,6 +8,7 @@
 #include "VSCharacter.h"
 #include "VSMovementRules.h"
 #include "Combat/VSWeaponLoadoutComponent.h"
+#include "Combat/VSHealthComponent.h"
 
 UVSCharacterMovementComponent::UVSCharacterMovementComponent()
 {
@@ -119,6 +120,15 @@ void UVSCharacterMovementComponent::OnMovementModeChanged(EMovementMode Previous
 {
     if (!IsFalling()) { TuckDistance = 0; }
     Super::OnMovementModeChanged(PreviousMode, PreviousCustomMode);
+}
+
+void UVSCharacterMovementComponent::ReplicateMoveToServer(float DeltaTime, const FVector& NewAcceleration)
+{
+    // Match deaths retain the old possession for spectating. The server
+    // refuses movement for that life, so no outstanding move could be acked.
+    const auto* Pawn = Cast<AVSCharacter>(CharacterOwner);
+    if (MovementMode == MOVE_None && Pawn && Pawn->GetHealthComponent() && !Pawn->GetHealthComponent()->IsAlive()) { return; }
+    Super::ReplicateMoveToServer(DeltaTime, NewAcceleration);
 }
 
 void UVSCharacterMovementComponent::OnTeleported()

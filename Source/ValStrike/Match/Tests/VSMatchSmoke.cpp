@@ -685,6 +685,7 @@ private:
         }
         if (D->Stage == Motion)
         {
+            int32 Cancelled = 0;
             for (auto* PC : Players)
             {
                 auto* P = Pawn(PC);
@@ -695,14 +696,13 @@ private:
                     Check(TEXT("moving_action"), K.ImpactAttackIndex == 1 && K.LastImpactAttack == EVSKnifeAttack::Slash,
                         FString::Printf(TEXT("slash impact, speed=%.1f"), P->GetVelocity().Size2D()));
                 }
-                if (K.CancelCount && T > 2.4)
-                {
-                    Check(TEXT("cancel_action"), K.CancelAttackIndex == 2 && K.AttackCount == 2 && K.ImpactCount == 1,
-                        TEXT("second action interrupted by switch, no second impact"));
-                }
+                if (K.CancelCount == 1 && K.CancelAttackIndex == 2 && K.AttackCount == 2 &&
+                    K.ImpactCount == 1 && K.ImpactAttackIndex == 1) { ++Cancelled; }
             }
             if (T > 3.0)
             {
+                Check(FirstMatchComplete ? TEXT("return_histories") : S.CompletedRounds == 1 ? TEXT("cancel_action") : TEXT("second_half_cancel"),
+                    Cancelled == 4, FString::Printf(TEXT("switch cancelled second action after a moving slash on %d/4 pawns"), Cancelled));
                 if (!Place(Planter.Get(), Site + FVector(-80, 0, 0))) { Finish(TEXT("motion_plant_position")); return; }
                 if (FirstMatchComplete) { DepartedId = M.CarrierId; Stage(D, DropCarrier, Now); }
                 else { Stage(D, Plant, Now); }
@@ -889,12 +889,17 @@ private:
             ((D->Stage == Plant || D->Stage == FinishPlant) && Active && HUD.bLocalCarrier) ||
             (D->Stage == Defuse && Planted && HUD.InteractionPrompt.Contains(TEXT("defuse"))) ||
             (D->Stage == Recover && Active && PS->TeamId == M.AttackingTeam && !HUD.bLocalCarrier)), EHeld);
-        Key(PC, EKeys::Three, MotionNow && T < .22, KnifeHeld);
+        // Use edges, not a narrow time interval that can be missed by an
+        // unattended client. Always let Enhanced Input consume the press
+        // before switching. The result still requires a genuine cancellation.
+        if (!MotionNow) { SecondaryAt = -1; }
+        if (MotionNow && T >= 1.65 && SecondaryAt < 0) { SecondaryAt = T; }
+        Key(PC, EKeys::Three, MotionNow && T < .35, KnifeHeld);
         Key(PC, EKeys::W, MotionNow && T > .58 && T < 1.18, WHeld);
-        Key(PC, EKeys::LeftMouseButton, (MotionNow && T > .75 && T < .85) ||
+        Key(PC, EKeys::LeftMouseButton, (MotionNow && T > .75 && T < 1.08) ||
             (ShooterNow && T > .25 && T < .65), FireHeld);
-        Key(PC, EKeys::RightMouseButton, MotionNow && T > 1.65 && T < 1.74, SecondaryHeld);
-        Key(PC, EKeys::One, MotionNow && T > 1.78 && T < 1.94, RifleHeld);
+        Key(PC, EKeys::RightMouseButton, MotionNow && SecondaryAt >= 0 && T == SecondaryAt, SecondaryHeld);
+        Key(PC, EKeys::One, MotionNow && SecondaryAt >= 0 && T > SecondaryAt && T < 2.45, RifleHeld);
         Key(PC, EKeys::R, ShooterNow && T > .90 && T < 1.08, ReloadHeld);
 
         if (Capture)
@@ -913,7 +918,9 @@ private:
                 CapturedEnd = true;
                 FFileHelper::SaveStringArrayToFile(FrameSamples, *FPaths::ChangeExtension(Output, TEXT("frames.csv")));
             }
-            if (FirstMatchComplete && MotionNow && T > .87 && !CapturedRun)
+            if (FirstMatchComplete && Planted && !CapturedDevice)
+            { CaptureView(TEXT("armed")); CapturedDevice = true; }
+            if (FirstMatchComplete && MotionNow && T > .89 && !CapturedRun)
             { CaptureView(TEXT("motion")); CapturedRun = true; }
         }
     }
@@ -925,10 +932,10 @@ private:
 
     bool Full = false, SequenceOK = true, KnifeHeld = false, SecondaryHeld = false, RifleHeld = false;
     bool InteractionOK = true, SawInteraction = false, SawReload = false, ReturnRequested = false;
-    bool Capture = false, CapturedPrep = false, CapturedEnd = false, CapturedRun = false;
+    bool Capture = false, CapturedPrep = false, CapturedEnd = false, CapturedRun = false, CapturedDevice = false;
     int32 PreviousOne = 0, PreviousTwo = 0, ReturnPort = 0;
     uint64 DepartedId = 0, SampleRound = 0;
-    double ReturnAt = 0, LastSample = 0;
+    double ReturnAt = 0, LastSample = 0, SecondaryAt = -1;
     TWeakObjectPtr<AVSMatchPlayerController> Planter, Defuser, DuelController, Victims[2];
     TArray<FString> Rounds, Results, FrameSamples;
 

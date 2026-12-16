@@ -5,6 +5,7 @@
 #include "VSMatchObjective.generated.h"
 
 class USceneComponent;
+class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTextRenderComponent;
@@ -17,6 +18,7 @@ class VALSTRIKE_API AVSMatchObjective : public AActor
 public:
     AVSMatchObjective();
     virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -48,4 +50,8 @@ private:
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> PrimitiveMesh;
+
+    UPROPERTY() TObjectPtr<UStaticMesh> RelayMesh;
+    UPROPERTY() TObjectPtr<UMaterialInterface> Armed;
+    UPROPERTY() TObjectPtr<UMaterialInterface> Secured;
 };

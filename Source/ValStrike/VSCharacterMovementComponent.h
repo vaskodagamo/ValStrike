@@ -36,6 +36,7 @@ public:
 
     virtual void UnCrouch(bool bClientSimulation = false) override;
     virtual void OnTeleported() override;
+    virtual void ReplicateMoveToServer(float DeltaTime, const FVector& NewAcceleration) override;
     float GetWeaponSpeedMultiplier() const;
 
 protected:
