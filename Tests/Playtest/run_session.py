@@ -67,6 +67,8 @@ def parser():
                       help="four local clients require --two-vs-two and bind the server to loopback")
     host.add_argument("--two-vs-two", action="store_true",
                       help="Site01 match only, wait for both teams to fill before preparation")
+    host.add_argument("--practice-bots", action="store_true",
+                      help="local Site01 2v2 only, keep client 1 playable and fill seats 2–4 with bots")
     join = actions.add_parser("join", help="client processes joining a validated host:port")
     join.add_argument("--address", required=True, type=ue.address)
     join.add_argument("--clients", type=int, choices=(1, 2), default=1)
@@ -148,7 +150,15 @@ def child_command(args, engine, root, host, role, log):
         argv.append("-VSMatchMinimum=2")
         if args.clients == 4:
             argv.append("-multihome=127.0.0.1")
-    if role != "server" and args.headless_clients:
+    bots = args.action == "host" and args.practice_bots
+    bot_seat = bots and role in ("client2", "client3", "client4")
+    if bots and role == "server":
+        argv.append("-VSLocalPractice")
+    elif bot_seat:
+        argv += ["-VSPracticeBot", "-ExecCmds=t.MaxFPS 40"]
+    elif bots and role == "client1":
+        argv += ["-NoSplash", "-ExecCmds=r.AntiAliasingMethod 2"]
+    if role != "server" and (args.headless_clients or bot_seat):
         argv += ["-nullrhi", "-nosound", "-unattended"]
     return argv
 
@@ -227,6 +237,17 @@ def run_session(args, engine, root, output, check_stop):
                 time.sleep(POLL_SECONDS)
         for index in range(1, args.clients + 1):
             launch(f"client{index}")
+            if args.action == "host" and args.practice_bots and index == 1:
+                # The human must join first to take the first attacking seat.
+                deadline = time.monotonic() + CONNECT_SECONDS
+                while True:
+                    logs = inspect_live()
+                    if (server_evidence(logs["server"], MAP_ASSETS[args.map], args.port, args.mode)["join_success_count"]
+                            and client_evidence(logs["client1"], MAP_ASSETS[args.map])["map_load_completed_after_welcome"]):
+                        break
+                    if time.monotonic() >= deadline:
+                        raise SessionError("Practice player did not join before bot startup")
+                    time.sleep(POLL_SECONDS)
         status = "connecting"
         deadline = time.monotonic() + CONNECT_SECONDS
         while True:
@@ -278,6 +299,9 @@ def source_hashes(root):
 
 def main(argv=None, root=ROOT):
     args = parser().parse_args(argv)
+    if args.action == "host" and args.practice_bots and (args.clients != 4 or not args.two_vs_two):
+        print("ERROR: --practice-bots requires a local --two-vs-two host with --clients 4.", file=sys.stderr)
+        return 2
     if args.action == "host" and args.clients == 4 and not args.two_vs_two:
         print("ERROR: four local clients require --two-vs-two.", file=sys.stderr)
         return 2

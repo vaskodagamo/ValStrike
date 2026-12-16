@@ -1,6 +1,7 @@
 #include "VSMatchGameMode.h"
 
 #include "VSMatchGameState.h"
+#include "VSPracticeBot.h"
 #include "VSMatchPlayerState.h"
 #include "VSMatchPlayerController.h"
 #include "VSMatchObjective.h"
@@ -204,6 +205,7 @@ void AVSMatchGameMode::PostLogin(APlayerController* NewPlayer)
     Join.PlayerId = PS->ConnectionId;
     Join.TeamId = Session.Team;
     Queue(Join, NowMs());
+    AVSPracticeBot::AttachSeat(PC, PS);
 }
 void AVSMatchGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
 {

@@ -1,0 +1,9 @@
+# NEXT-01 · one player and three Site01 practice bots
+
+2026-12-16 Europe/Berlin. The user directly requested playing 2v2 with bots now. Local development rehearsal only, no change to MVP acceptance. Codex local integration 01a1a6b0-8aa8-7373-b8bb-bc5506f451d4 is sole writer and verifier on codex/knife-motion at 80dc9f0 in /Users/webproduktion3/.codex/worktrees/knife-motion/ValStrike.
+
+Own this brief, docs/workstreams/next-01-local.md, Tests/Playtest/{run_session.py,test_session.py}, Source/ValStrike/Match/VSPracticeBot.{h,cpp} and the opt-in attachment at the end of VSMatchGameMode.cpp PostLogin. No other writers, content edits, settings changes, gameplay rule changes or central updates. Read-only dependencies include the published Site01 walkable routes, player controls, authority checks, gates and the existing session runner. Leave reserved team acceptance with its owners.
+
+One local rendered human with control, one AI teammate, two AI opponents. Use the existing dedicated Editor server on loopback with three distinct unattended clients and real match state. Decide on the server, honor visibility, reaction time and aim error, route around obstacles and interact with A. Submit inputs through player movement, equipment and objective gates. No direct damage, teleports, scripted outcomes or forced rematch. Confine to explicit development practice switches. Disable on conventional sessions.
+
+V2 local integration owns the exclusive Unreal slot after switching from the user's graybox. Reuse session launcher tests to check flag isolation and client layout, then one wrapped pinned Mac Editor build and the affected session. Verify four joins, bot activity and live play, and leave the rendered player session running. Busy exit 75 returns to queue. No publication or merge. Record limitations and actual checks in the local handoff.

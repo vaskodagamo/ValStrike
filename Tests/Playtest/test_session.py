@@ -110,6 +110,27 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn("-VSMatchMinimum=2", command(self.args("--mode", "match"), "server"))
         self.assertNotIn("-multihome=127.0.0.1", command(self.args("--mode", "match", "--two-vs-two"), "server"))
 
+    def test_practice_only_drives_the_three_loopback_bot_seats(self):
+        for extra in ([], ["--two-vs-two", "--clients", "2"], ["--clients", "4"]):
+            with self.subTest(extra=extra), redirect_stderr(io.StringIO()):
+                self.assertEqual(session.main(["host", "--mode", "match", "--map", "site01",
+                                               "--practice-bots", *extra]), 2)
+        args = self.args("--mode", "match", "--two-vs-two", "--clients", "4", "--practice-bots")
+        with patch.object(session.ue, "command", return_value=["editor"]):
+            def command(role):
+                return session.child_command(args, Path("Engine"), Path("."), "Mac", role, Path("test.log"))
+            self.assertIn("-multihome=127.0.0.1", command("server"))
+            self.assertIn("-VSLocalPractice", command("server"))
+            self.assertNotIn("-VSPracticeBot", command("server"))
+            self.assertNotIn("-VSPracticeBot", command("client1"))
+            self.assertNotIn("-nullrhi", command("client1"))
+            for seat in ("client2", "client3", "client4"):
+                for flag in ("-VSPracticeBot", "-nullrhi", "-unattended", "-nosound"):
+                    self.assertIn(flag, command(seat))
+            args.practice_bots = False
+            self.assertNotIn("-VSLocalPractice", command("server"))
+            self.assertNotIn("-VSPracticeBot", command("client2"))
+
     def test_missing_match_class_prevents_every_session_process(self):
         with tempfile.TemporaryDirectory(prefix="VS session failure ") as tmp:
             root = Path(tmp)
