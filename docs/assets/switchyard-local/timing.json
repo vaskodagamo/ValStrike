@@ -1,0 +1,173 @@
+{
+  "arguments": "/Game/Maps/Site01/VS_Site01?game=/Script/ValStrike.VSGameMode -game -nosound -unattended -windowed -ResX=1280 -ResY=720 -NoSplash -NoP4 -ExecCmds=\"r.AntiAliasingMethod 2\" -csvCaptureFrames=2550 -ExitAfterCsvProfiling -csvExecCmds=\"100:r.VSync 0,101:t.MaxFPS 0,102:r.ScreenPercentage 100,103:r.DynamicRes.OperationMode 0,240:BugItGo 50 1750 92 0 0 0,244:Walk,300:Shot,409:Input.+key Three,414:Input.-key Three,450:Input.+key F,455:Input.-key F,505:Input.+key LeftMouseButton,511:Input.-key LeftMouseButton,549:Input.+key RightMouseButton,555:Input.-key RightMouseButton,625:Input.+key D,640:Input.-key D,652:Input.+key A,667:Input.-key A,678:Input.+key SpaceBar,683:Input.-key SpaceBar,720:Input.+key LeftControl,733:Input.-key LeftControl,774:Input.+key LeftControl,796:Input.-key LeftControl,823:Input.+key One,828:Input.-key One,884:Input.+key LeftMouseButton,905:Input.-key LeftMouseButton,924:Input.+key R,929:Input.-key R,1000:BugItGo -150 -1450 92 0 34.8245 0,1004:Walk,1060:Shot,1169:Input.+key Three,1174:Input.-key Three,1210:Input.+key F,1215:Input.-key F,1265:Input.+key LeftMouseButton,1271:Input.-key LeftMouseButton,1309:Input.+key RightMouseButton,1315:Input.-key RightMouseButton,1385:Input.+key D,1400:Input.-key D,1412:Input.+key A,1427:Input.-key A,1438:Input.+key SpaceBar,1443:Input.-key SpaceBar,1480:Input.+key LeftControl,1493:Input.-key LeftControl,1534:Input.+key LeftControl,1556:Input.-key LeftControl,1583:Input.+key One,1588:Input.-key One,1644:Input.+key LeftMouseButton,1665:Input.-key LeftMouseButton,1684:Input.+key R,1689:Input.-key R,1760:BugItGo -1000 -1550 92 0 23.9625 0,1764:Walk,1820:Shot,1929:Input.+key Three,1934:Input.-key Three,1970:Input.+key F,1975:Input.-key F,2025:Input.+key LeftMouseButton,2031:Input.-key LeftMouseButton,2069:Input.+key RightMouseButton,2075:Input.-key RightMouseButton,2145:Input.+key D,2160:Input.-key D,2172:Input.+key A,2187:Input.-key A,2198:Input.+key SpaceBar,2203:Input.-key SpaceBar,2240:Input.+key LeftControl,2253:Input.-key LeftControl,2294:Input.+key LeftControl,2316:Input.-key LeftControl,2343:Input.+key One,2348:Input.-key One,2404:Input.+key LeftMouseButton,2425:Input.-key LeftMouseButton,2444:Input.+key R,2449:Input.-key R\"",
+  "Before": {
+    "profile": "Profile(20261216_214155).csv",
+    "frames": 2552,
+    "shots": [
+      "ScreenShot00020",
+      "ScreenShot00021",
+      "ScreenShot00022"
+    ],
+    "results": {
+      "service": {
+        "n": 580,
+        "median": 8.5589,
+        "p95": 9.0319,
+        "p99": 9.1869,
+        "worst": 19.073,
+        "over16_7": 1,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 7.94815,
+        "GameThreadTime": 0.92715,
+        "RenderThreadTime": 8.55595
+      },
+      "exit": {
+        "n": 580,
+        "median": 8.574349999999999,
+        "p95": 9.004,
+        "p99": 9.219,
+        "worst": 12.9761,
+        "over16_7": 0,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 7.47275,
+        "GameThreadTime": 0.9117,
+        "RenderThreadTime": 8.58075
+      },
+      "transformer": {
+        "n": 580,
+        "median": 8.0248,
+        "p95": 9.0339,
+        "p99": 9.1338,
+        "worst": 13.6851,
+        "over16_7": 0,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 7.65585,
+        "GameThreadTime": 0.90375,
+        "RenderThreadTime": 8.02945
+      },
+      "combined": {
+        "n": 1740,
+        "median": 8.54505,
+        "p95": 9.0238,
+        "p99": 9.1633,
+        "worst": 19.073,
+        "over16_7": 1,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 7.6698,
+        "GameThreadTime": 0.914,
+        "RenderThreadTime": 8.545000000000002
+      }
+    }
+  },
+  "After": {
+    "profile": "Profile(20261216_220730).csv",
+    "frames": 2552,
+    "shots": [
+      "ScreenShot00023",
+      "ScreenShot00024",
+      "ScreenShot00025"
+    ],
+    "results": {
+      "service": {
+        "n": 580,
+        "median": 8.3924,
+        "p95": 8.8306,
+        "p99": 9.4983,
+        "worst": 19.7305,
+        "over16_7": 1,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 8.01725,
+        "GameThreadTime": 0.89,
+        "RenderThreadTime": 8.386849999999999
+      },
+      "exit": {
+        "n": 580,
+        "median": 8.4046,
+        "p95": 8.9048,
+        "p99": 9.4535,
+        "worst": 9.6912,
+        "over16_7": 0,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 7.58735,
+        "GameThreadTime": 0.9007499999999999,
+        "RenderThreadTime": 8.3951
+      },
+      "transformer": {
+        "n": 580,
+        "median": 8.461,
+        "p95": 8.7776,
+        "p99": 9.377,
+        "worst": 9.5384,
+        "over16_7": 0,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 8.00855,
+        "GameThreadTime": 0.9082,
+        "RenderThreadTime": 8.46295
+      },
+      "combined": {
+        "n": 1740,
+        "median": 8.4192,
+        "p95": 8.8324,
+        "p99": 9.4535,
+        "worst": 19.7305,
+        "over16_7": 1,
+        "over33_3": 0,
+        "over50": 0,
+        "GPUTime": 7.915900000000001,
+        "GameThreadTime": 0.89995,
+        "RenderThreadTime": 8.420300000000001
+      }
+    }
+  },
+  "2v2": {
+    "n": 2923,
+    "median": 9.1096,
+    "p95": 11.8152,
+    "p99": 14.3035,
+    "worst": 75.4012,
+    "over16_7": 2,
+    "over33_3": 2,
+    "over50": 2
+  },
+  "occupied_server": [
+    {
+      "players": 4.0,
+      "frames": 573.0,
+      "frame_ms_avg": 0.87,
+      "frame_ms_max": 3.07,
+      "tick_hz": 57.2,
+      "uptime_s": 30.0
+    },
+    {
+      "players": 4.0,
+      "frames": 554.0,
+      "frame_ms_avg": 0.87,
+      "frame_ms_max": 3.16,
+      "tick_hz": 55.3,
+      "uptime_s": 40.0
+    },
+    {
+      "players": 4.0,
+      "frames": 549.0,
+      "frame_ms_avg": 0.93,
+      "frame_ms_max": 4.4,
+      "tick_hz": 54.9,
+      "uptime_s": 50.0
+    },
+    {
+      "players": 4.0,
+      "frames": 548.0,
+      "frame_ms_avg": 0.92,
+      "frame_ms_max": 11.24,
+      "tick_hz": 54.8,
+      "uptime_s": 60.0
+    }
+  ]
+}

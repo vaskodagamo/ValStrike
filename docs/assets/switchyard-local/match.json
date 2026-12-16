@@ -1,0 +1,284 @@
+{
+  "revision": "5e2197ced595b3cd0ad598baa7d7142bb61c0933",
+  "map_sha256": "9f28c23b3e8e3d035c671921b05f7200b64dff1da312abab6d7a27fc99f992aa",
+  "editor_module_sha256": "12134c044368781cc2601fb04f2fb5bbc5e5198d3e8a50d5bf58c05332ec8dc3",
+  "conditions": "Local Development editor server, four clients and a rejoin; loopback, no audio, no artificial latency/loss; rendered driver only",
+  "passed": true,
+  "checks": [
+    {
+      "check": "server: full_roster",
+      "passed": true,
+      "detail": "two participants per side on Site01"
+    },
+    {
+      "check": "server: moving_action",
+      "passed": true,
+      "detail": "slash impact, speed=450.0"
+    },
+    {
+      "check": "server: cancel_action",
+      "passed": true,
+      "detail": "switch cancelled second action after a moving slash on 4/4 pawns"
+    },
+    {
+      "check": "server: real_elimination",
+      "passed": true,
+      "detail": "shots=4 survivors=3"
+    },
+    {
+      "check": "server: reload",
+      "passed": true,
+      "detail": "mag=30 reserve=86"
+    },
+    {
+      "check": "server: second_half_cancel",
+      "passed": true,
+      "detail": "switch cancelled second action after a moving slash on 4/4 pawns"
+    },
+    {
+      "check": "server: rounds",
+      "passed": true,
+      "detail": "40641,61313,99329,128193,148353,184961"
+    },
+    {
+      "check": "server: results",
+      "passed": true,
+      "detail": "0-1/2/4,1-1/1/3,2-1/1/1,3-1/1/4,3-2/2/3,4-2/1/1"
+    },
+    {
+      "check": "server: fresh_pawns",
+      "passed": true,
+      "detail": "24 distinct locked pawns, health 100, ammunition 30/90"
+    },
+    {
+      "check": "server: rematch",
+      "passed": true,
+      "detail": "215234"
+    },
+    {
+      "check": "server: return_histories",
+      "passed": true,
+      "detail": "switch cancelled second action after a moving slash on 4/4 pawns"
+    },
+    {
+      "check": "server: disconnect_drop",
+      "passed": true,
+      "detail": "carrier=1 gone, three connections, floor drop"
+    },
+    {
+      "check": "server: retrieval",
+      "passed": true,
+      "detail": "new carrier=3"
+    },
+    {
+      "check": "server: late_spectator",
+      "passed": true,
+      "detail": "reconnected under a fresh id without a live pawn"
+    },
+    {
+      "check": "server: recovered",
+      "passed": true,
+      "detail": "263745"
+    },
+    {
+      "check": "driver: identity",
+      "passed": true,
+      "detail": "team=2 id=4"
+    },
+    {
+      "check": "driver: objective",
+      "passed": true,
+      "detail": "armed actor and HUD countdown"
+    },
+    {
+      "check": "driver: remote_motion",
+      "passed": true,
+      "detail": "A_UE01_Knife_Slash speed=450.0"
+    },
+    {
+      "check": "driver: rounds",
+      "passed": true,
+      "detail": "40641,61313,99329,128193,148353,184961"
+    },
+    {
+      "check": "driver: results",
+      "passed": true,
+      "detail": "0-1/2/4,1-1/1/3,2-1/1/1,3-1/1/4,3-2/2/3,4-2/1/1"
+    },
+    {
+      "check": "driver: fresh_pawns",
+      "passed": true,
+      "detail": "6 distinct locked pawns, health 100, ammunition 30/90"
+    },
+    {
+      "check": "driver: interaction_filter",
+      "passed": true,
+      "detail": "only the interacting client showed progress"
+    },
+    {
+      "check": "driver: rematch",
+      "passed": true,
+      "detail": "215234"
+    },
+    {
+      "check": "driver: recovered",
+      "passed": true,
+      "detail": "263745"
+    },
+    {
+      "check": "observer: identity",
+      "passed": true,
+      "detail": "team=1 id=3"
+    },
+    {
+      "check": "observer: objective",
+      "passed": true,
+      "detail": "armed actor and HUD countdown"
+    },
+    {
+      "check": "observer: remote_motion",
+      "passed": true,
+      "detail": "A_UE01_Knife_Slash speed=450.0"
+    },
+    {
+      "check": "observer: rounds",
+      "passed": true,
+      "detail": "40641,61313,99329,128193,148353,184961"
+    },
+    {
+      "check": "observer: results",
+      "passed": true,
+      "detail": "0-1/2/4,1-1/1/3,2-1/1/1,3-1/1/4,3-2/2/3,4-2/1/1"
+    },
+    {
+      "check": "observer: fresh_pawns",
+      "passed": true,
+      "detail": "6 distinct locked pawns, health 100, ammunition 30/90"
+    },
+    {
+      "check": "observer: interaction_filter",
+      "passed": true,
+      "detail": "only the interacting client showed progress"
+    },
+    {
+      "check": "observer: rematch",
+      "passed": true,
+      "detail": "215234"
+    },
+    {
+      "check": "observer: recovered",
+      "passed": true,
+      "detail": "263745"
+    },
+    {
+      "check": "wing: identity",
+      "passed": true,
+      "detail": "team=2 id=2"
+    },
+    {
+      "check": "wing: objective",
+      "passed": true,
+      "detail": "armed actor and HUD countdown"
+    },
+    {
+      "check": "wing: remote_motion",
+      "passed": true,
+      "detail": "A_UE01_Knife_Slash speed=450.0"
+    },
+    {
+      "check": "wing: death_view",
+      "passed": true,
+      "detail": "VSMatchDriver"
+    },
+    {
+      "check": "wing: rounds",
+      "passed": true,
+      "detail": "40641,61313,99329,128193,148353,184961"
+    },
+    {
+      "check": "wing: results",
+      "passed": true,
+      "detail": "0-1/2/4,1-1/1/3,2-1/1/1,3-1/1/4,3-2/2/3,4-2/1/1"
+    },
+    {
+      "check": "wing: fresh_pawns",
+      "passed": true,
+      "detail": "6 distinct locked pawns, health 100, ammunition 30/90"
+    },
+    {
+      "check": "wing: interaction_filter",
+      "passed": true,
+      "detail": "only the interacting client showed progress"
+    },
+    {
+      "check": "wing: rematch",
+      "passed": true,
+      "detail": "215234"
+    },
+    {
+      "check": "wing: recovered",
+      "passed": true,
+      "detail": "263745"
+    },
+    {
+      "check": "anchor: identity",
+      "passed": true,
+      "detail": "team=1 id=1"
+    },
+    {
+      "check": "anchor: objective",
+      "passed": true,
+      "detail": "armed actor and HUD countdown"
+    },
+    {
+      "check": "anchor: remote_motion",
+      "passed": true,
+      "detail": "A_UE01_Knife_Slash speed=450.0"
+    },
+    {
+      "check": "anchor: hit_feedback",
+      "passed": true,
+      "detail": "confirmed marker 100.0"
+    },
+    {
+      "check": "anchor: client_reload",
+      "passed": true,
+      "detail": "depleted, reloading, full magazine"
+    },
+    {
+      "check": "anchor: rounds",
+      "passed": true,
+      "detail": "40641,61313,99329,128193,148353,184961"
+    },
+    {
+      "check": "anchor: results",
+      "passed": true,
+      "detail": "0-1/2/4,1-1/1/3,2-1/1/1,3-1/1/4,3-2/2/3,4-2/1/1"
+    },
+    {
+      "check": "anchor: fresh_pawns",
+      "passed": true,
+      "detail": "6 distinct locked pawns, health 100, ammunition 30/90"
+    },
+    {
+      "check": "anchor: interaction_filter",
+      "passed": true,
+      "detail": "only the interacting client showed progress"
+    },
+    {
+      "check": "anchor: rematch",
+      "passed": true,
+      "detail": "215234"
+    },
+    {
+      "check": "anchor: rejoined",
+      "passed": true,
+      "detail": "old=1 new=5 adopted=3"
+    },
+    {
+      "check": "anchor: recovered",
+      "passed": true,
+      "detail": "263745"
+    }
+  ]
+}
