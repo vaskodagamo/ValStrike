@@ -41,7 +41,8 @@ void AVSMatchGameMode::InitGame(const FString& MapName, const FString& Options, 
     Super::InitGame(MapName, Options, ErrorMessage);
     FParse::Value(FCommandLine::Get(), TEXT("VSMatchMinimum="), MinimumPerTeam);
     R::Config Config;
-    Config.MinimumPerTeam = static_cast<uint8>(FMath::Clamp(MinimumPerTeam, 1, 2));
+    MinimumPerTeam = FMath::Clamp(MinimumPerTeam, 1, 2);
+    Config.MinimumPerTeam = static_cast<uint8>(MinimumPerTeam);
     ResultDisplaySeconds = FMath::IsFinite(ResultDisplaySeconds) ? FMath::Max(0.1f, ResultDisplaySeconds) : 3.0f;
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
     FString Role;
@@ -631,6 +632,14 @@ void AVSMatchGameMode::Publish()
     M.AttackingTeam = static_cast<uint8>(S.AttackingTeam);
     M.Winner = static_cast<uint8>(S.RoundWinner);
     M.Result = static_cast<uint8>(S.Result);
+    // Keep result presentation separate from the gameplay and buy deadlines.
+    M.ResultEndsSeconds = S.CurrentPhase == R::Phase::Resolved ? NextRoundAt / 1000.0 : 0.0;
+    M.RoundReason = static_cast<uint8>(S.Reason);
+    M.MinimumPerTeam = static_cast<uint8>(MinimumPerTeam);
+    M.RosterOne = static_cast<uint8>(S.RosterCount(R::Team::One));
+    M.RosterTwo = static_cast<uint8>(S.RosterCount(R::Team::Two));
+    M.LivingOne = static_cast<uint8>(S.LivingCount(R::Team::One));
+    M.LivingTwo = static_cast<uint8>(S.LivingCount(R::Team::Two));
     M.ScoreOne = S.Scores[0]; M.ScoreTwo = S.Scores[1]; M.CompletedRounds = S.CompletedRounds;
     M.RoundId = S.RoundId; M.DeviceRevision = S.Objective.Revision;
     M.ObjectiveState = static_cast<uint8>(S.Objective.State); M.CarrierId = S.Objective.Carrier;

@@ -43,6 +43,66 @@ bool FVSRoundHUDPresentationTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Local team identity survives role swap"), View.LocalRole, FString(TEXT("TEAM 1  ·  DEFENDING")));
     TestEqual(TEXT("Team two takes attacking role"), View.TeamTwoRole, FString(TEXT("ATTACKING")));
 
+    {
+        FVSMatchHUDData Live;
+        Live.bAvailable = true;
+        Live.MinimumPerTeam = 2;
+        Live.RosterOne = 2;
+        Live.RosterTwo = 1;
+        Live.CompletedRounds = 3;
+        Live.LocalTeam = EVSMatchHUDTeam::Two;
+        Live.AttackingTeam = EVSMatchHUDTeam::One;
+        const auto Wait = VSRoundHUDPresentation::Build(Live);
+        TestTrue(TEXT("Incomplete 2v2 names the missing player and saved score"),
+            Wait.StatusText.Contains(TEXT("1 more player")) && Wait.StatusText.Contains(TEXT("Score saved")));
+        TestEqual(TEXT("Waiting shows actual connected count"), Wait.TeamTwoCount, FString(TEXT("1 JOINED")));
+        Live.StatusText = TEXT("Map unavailable");
+        TestEqual(TEXT("Map error takes precedence"), VSRoundHUDPresentation::Build(Live).StatusText, Live.StatusText);
+        Live.StatusText.Reset();
+        Live.Phase = EVSMatchHUDPhase::Resolved;
+        Live.Reason = EVSMatchHUDReason::Timeout;
+        Live.bHasPhaseDeadline = true;
+        Live.PhaseDeadlineSeconds = 103;
+        Live.ServerNowSeconds = 100;
+        const auto End = VSRoundHUDPresentation::Build(Live);
+        TestTrue(TEXT("Halftime gives cause and correct next role"),
+            End.StatusText.Contains(TEXT("Time expired")) && End.StatusText.Contains(TEXT("to attack")));
+        TestEqual(TEXT("Underfilled result does not promise a round"), End.TimerLabel, FString(TEXT("RESULT ENDS")));
+        Live.RosterTwo = 2;
+        TestEqual(TEXT("Full result clock"), VSRoundHUDPresentation::Build(Live).TimerLabel, FString(TEXT("NEXT ROUND")));
+        Live.Phase = EVSMatchHUDPhase::Preparation;
+        Live.AttackingTeam = Live.LocalTeam;
+        Live.bLocalAlive = true;
+        Live.bLocalCarrier = true;
+        const auto Next = VSRoundHUDPresentation::Build(Live);
+        TestTrue(TEXT("Preparation replaces stale reason and never enables a plant"),
+            Next.StatusText.Contains(TEXT("Plant at A")) && Next.InteractionPrompt.IsEmpty() && !Next.bShowResult);
+        Live.Phase = EVSMatchHUDPhase::Planted;
+        Live.Objective = EVSMatchHUDObjective::Planted;
+        Live.bLocalCarrier = false;
+        Live.LivingOne = 1;
+        Live.LivingTwo = 2;
+        TestEqual(TEXT("HUD uses live player count independently of roster"),
+            VSRoundHUDPresentation::Build(Live).TeamOneCount, FString(TEXT("1 ALIVE")));
+        Live.LocalTeam = EVSMatchHUDTeam::One;
+        const auto Far = VSRoundHUDPresentation::Build(Live);
+        TestTrue(TEXT("Distant defender gets direction but no key prompt"),
+            Far.StatusText.Contains(TEXT("Return to A")) && Far.InteractionPrompt.IsEmpty());
+        Live.InteractionPrompt = TEXT("Hold E to defuse");
+        TestTrue(TEXT("Eligible action replaces navigation"), VSRoundHUDPresentation::Build(Live).StatusText.IsEmpty());
+        Live.bSpectating = true;
+        const auto Late = VSRoundHUDPresentation::Build(Live);
+        TestTrue(TEXT("Late join never gets teammate interaction"),
+            Late.InteractionPrompt.IsEmpty() && Late.StatusText.Contains(TEXT("next round")));
+        Live.Phase = EVSMatchHUDPhase::MatchComplete;
+        Live.Reason = EVSMatchHUDReason::Elimination;
+        Live.Winner = EVSMatchHUDTeam::Two;
+        const auto Complete = VSRoundHUDPresentation::Build(Live);
+        TestTrue(TEXT("Final round cause is distinct from match winner"),
+            Complete.ResultHeadline.Contains(TEXT("TEAM 2")) && Complete.StatusText.Contains(TEXT("Final round"))
+            && Complete.StatusText.Contains(TEXT("Elimination")) && Complete.RematchHint.IsEmpty());
+    }
+
     Data.ServerNowSeconds = 100.1;
     Data.PhaseDeadlineSeconds = 160.0;
     TestFalse(TEXT("No timer invented without availability flag"), VSRoundHUDPresentation::Build(Data).bShowTimer);

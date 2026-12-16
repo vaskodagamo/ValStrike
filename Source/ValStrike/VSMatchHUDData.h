@@ -10,6 +10,7 @@ enum class EVSMatchHUDPhase : uint8
 };
 
 enum class EVSMatchHUDTeam : uint8 { None, One, Two };
+enum class EVSMatchHUDReason : uint8 { None, Elimination, Timeout, Detonation, Defuse };
 enum class EVSMatchHUDObjective : uint8
 {
     Unavailable, Carried, PlacementPending, Dropped, Planted, Defused, Detonated
@@ -22,6 +23,13 @@ struct FVSMatchHUDData
     EVSMatchHUDTeam LocalTeam = EVSMatchHUDTeam::None;
     EVSMatchHUDTeam AttackingTeam = EVSMatchHUDTeam::None;
     EVSMatchHUDTeam Winner = EVSMatchHUDTeam::None;
+    EVSMatchHUDReason Reason = EVSMatchHUDReason::None;
+    int32 MinimumPerTeam = 0;
+    int32 RosterOne = 0;
+    int32 RosterTwo = 0;
+    int32 LivingOne = 0;
+    int32 LivingTwo = 0;
+    bool bLocalAlive = false;
     bool bDraw = false;
     bool bSpectating = false;
     int32 TeamOneScore = 0;

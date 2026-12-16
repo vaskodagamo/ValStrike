@@ -128,10 +128,18 @@ void AVSHUD::DrawMatchHUD(const FVSMatchHUDData& Data, const FVSRoundHUDPresenta
     DrawBoundedLabel(Data.LocalTeam == EVSMatchHUDTeam::Two ? TEXT("TEAM 2 / YOU") : TEXT("TEAM 2"),
         TeamTwoX, Margin + 10.0f * Scale, Small, CellTextWidth, TeamTwo, true);
     DrawBoundedLabel(View.PhaseLabel, CenterX, Margin + 10.0f * Scale, Small, CellTextWidth, Ink, true);
-    DrawBoundedLabel(View.TeamOneScore, TeamOneX, Margin + 32.0f * Scale,
-        32.0f * Scale, CellTextWidth, Ink, true);
-    DrawBoundedLabel(View.TeamTwoScore, TeamTwoX, Margin + 32.0f * Scale,
-        32.0f * Scale, CellTextWidth, Ink, true);
+    const auto DrawTeam = [&](float X, const FString& Score, const FString& Count, const FLinearColor& Color)
+    {
+        const float Shift = Count.IsEmpty() ? 0.f : 34.f * Scale;
+        DrawBoundedLabel(Score, X - Shift, Margin + 32.f * Scale,
+            32.f * Scale, CellTextWidth - 2.f * Shift, Ink, true);
+        if (!Count.IsEmpty())
+        {
+            DrawBoundedLabel(Count, X + 20.f * Scale, Margin + 42.f * Scale, Small, 84.f * Scale, Color, true);
+        }
+    };
+    DrawTeam(TeamOneX, View.TeamOneScore, View.TeamOneCount, Accent);
+    DrawTeam(TeamTwoX, View.TeamTwoScore, View.TeamTwoCount, TeamTwo);
     if (View.bShowTimer)
         DrawBoundedLabel(View.TimerText, CenterX, Margin + 35.0f * Scale,
             28.0f * Scale, CellTextWidth, Data.Phase == EVSMatchHUDPhase::Planted ? Warning : Ink, true);
@@ -191,14 +199,14 @@ void AVSHUD::DrawMatchHUD(const FVSMatchHUDData& Data, const FVSRoundHUDPresenta
             DrawBoundedLabel(View.RematchHint, CenterX, Top + 12.0f * Scale + HeadHeight + ObjectiveHeight + StatusHeight,
                 16.0f * Scale, Width - 24.0f * Scale, Accent, true);
     }
-    else if (View.bSpectating)
+    else if (View.bSpectating && Data.Phase != EVSMatchHUDPhase::Waiting)
     {
         const float Top = Canvas->SizeY - 160.0f * Scale;
         DrawRect(Panel, Left, Top, Width, 54.0f * Scale);
-        DrawBoundedLabel(TEXT("SPECTATING"), CenterX, Top + 8.0f * Scale,
-            20.0f * Scale, Width - 24.0f * Scale, Ink, true);
-        DrawBoundedLabel(View.LocalRole, CenterX, Top + 32.0f * Scale,
-            Small, Width - 24.0f * Scale, Muted, true);
+        DrawBoundedLabel(View.LocalRole, CenterX, Top + 8.0f * Scale,
+            18.0f * Scale, Width - 24.0f * Scale, Ink, true);
+        DrawBoundedLabel(Data.SpectatingName.IsEmpty() ? TEXT("NEXT ROUND") : TEXT("TEAMMATE VIEW"),
+            CenterX, Top + 32.0f * Scale, Small, Width - 24.0f * Scale, Muted, true);
     }
     else if (!View.InteractionPrompt.IsEmpty() || View.bShowInteractionProgress)
     {
@@ -542,7 +550,9 @@ void AVSHUD::DrawHUD()
         DrawRect(Panel, AmmoX, PanelY, 230.0f * Scale, 90.0f * Scale);
         DrawBoundedLabel(Data.bEquipping ? Data.WeaponName + TEXT("  EQUIPPING") : Data.WeaponName,
             AmmoX + 16.0f * Scale, PanelY + 11.0f * Scale, 13.0f * Scale, 198.0f * Scale, Data.bEquipping ? Muted : Accent);
-        DrawLabel(TEXT("LMB  SLASH    RMB  STAB"), AmmoX + 16.0f * Scale, PanelY + 44.0f * Scale, 12.0f * Scale, Muted);
+        DrawBoundedLabel(TEXT("LMB  SLASH    RMB  STAB"), AmmoX + 16.0f * Scale, PanelY + 39.0f * Scale,
+            12.0f * Scale, 198.0f * Scale, Muted);
+        DrawLabel(TEXT("F  INSPECT"), AmmoX + 16.0f * Scale, PanelY + 63.0f * Scale, 12.0f * Scale, Muted);
     }
 
     if (bDead && !MatchView.bSpectating && !MatchView.bShowResult)
@@ -565,7 +575,8 @@ void AVSHUD::DrawHUD()
         DrawLabel(TEXT("RELOADING"), CenterX, BannerY + 8.0f * Scale, 16.0f * Scale, Accent, true);
     }
 
-    if (!bDead && !MatchView.bSpectating && !MatchView.bShowResult)
+    // Keep active rounds clear. The control reference belongs in preparation and practice.
+    if (!bDead && !MatchView.bSpectating && (!MatchView.bAvailable || MatchData.Phase == EVSMatchHUDPhase::Preparation))
     {
         const float HelpY = Canvas->SizeY - Margin - 48.0f * Scale;
         DrawRect(Panel, CenterX - 198.0f * Scale, HelpY, 396.0f * Scale, 48.0f * Scale);
@@ -574,8 +585,8 @@ void AVSHUD::DrawHUD()
         DrawLabel(Data.bHasWeapon || bKnife ? TEXT("WASD  MOVE    SPACE  JUMP    SHIFT  WALK    CTRL  CROUCH")
             : TEXT("WASD  MOVE    MOUSE  LOOK    SPACE  JUMP"), CenterX,
             HelpY + 8.0f * Scale, 12.0f * Scale, Muted, true);
-        DrawLabel(Data.bHasWeapon ? TEXT("R  RELOAD    1  RIFLE    2  PISTOL    Q  LAST WEAPON")
+        DrawBoundedLabel(Data.bHasWeapon ? TEXT("R  RELOAD    1  RIFLE    2  PISTOL    3  KNIFE    Q  LAST")
             : bKnife ? TEXT("1  RIFLE    2  PISTOL    3  KNIFE    Q  LAST WEAPON") : TEXT("SHIFT  WALK    CTRL  CROUCH"),
-            CenterX, HelpY + 27.0f * Scale, 12.0f * Scale, Muted, true);
+            CenterX, HelpY + 27.0f * Scale, 12.0f * Scale, 388.0f * Scale, Muted, true);
     }
 }

@@ -44,6 +44,19 @@ EVSMatchHUDTeam HUDTeam(uint8 TeamId)
         static_cast<EVSMatchHUDTeam>(TeamId) : EVSMatchHUDTeam::None;
 }
 
+EVSMatchHUDReason HUDReason(uint8 Reason)
+{
+    using Cause = ValStrike::Rules::WinReason;
+    switch (static_cast<Cause>(Reason))
+    {
+    case Cause::Elimination: return EVSMatchHUDReason::Elimination;
+    case Cause::Timeout: return EVSMatchHUDReason::Timeout;
+    case Cause::Detonation: return EVSMatchHUDReason::Detonation;
+    case Cause::Defuse: return EVSMatchHUDReason::Defuse;
+    default: return EVSMatchHUDReason::None;
+    }
+}
+
 bool IsPlaying(uint8 Phase)
 {
     return Phase == static_cast<uint8>(RulesPhase::Active) || Phase == static_cast<uint8>(RulesPhase::Planted);
@@ -375,10 +388,20 @@ FVSMatchHUDData AVSMatchPlayerController::GetMatchHUDData() const
     Data.CompletedRounds = Match.CompletedRounds;
     Data.Winner = HUDTeam(Match.Winner);
     Data.ServerNowSeconds = State->GetServerWorldTimeSeconds();
-    Data.PhaseDeadlineSeconds = Match.PhaseDeadlineSeconds;
+    Data.MinimumPerTeam = Match.MinimumPerTeam;
+    Data.RosterOne = Match.RosterOne;
+    Data.RosterTwo = Match.RosterTwo;
+    Data.LivingOne = Match.LivingOne;
+    Data.LivingTwo = Match.LivingTwo;
+    const bool bResolved = Data.Phase == EVSMatchHUDPhase::Resolved;
+    if (bResolved || Data.Phase == EVSMatchHUDPhase::MatchComplete)
+    {
+        Data.Reason = HUDReason(Match.RoundReason);
+    }
+    Data.PhaseDeadlineSeconds = bResolved ? Match.ResultEndsSeconds : Match.PhaseDeadlineSeconds;
     Data.bHasPhaseDeadline = Match.bReady &&
-        (Data.Phase == EVSMatchHUDPhase::Preparation || IsPlaying(Match.Phase)) &&
-        FMath::IsFinite(Match.PhaseDeadlineSeconds) && Match.PhaseDeadlineSeconds > 0.0;
+        (bResolved || Data.Phase == EVSMatchHUDPhase::Preparation || IsPlaying(Match.Phase)) &&
+        FMath::IsFinite(Data.PhaseDeadlineSeconds) && Data.PhaseDeadlineSeconds > 0.0;
     Data.Objective = Match.ObjectiveState <= static_cast<uint8>(EVSMatchHUDObjective::Detonated) ?
         static_cast<EVSMatchHUDObjective>(Match.ObjectiveState) : EVSMatchHUDObjective::Unavailable;
 
@@ -390,12 +413,13 @@ FVSMatchHUDData AVSMatchPlayerController::GetMatchHUDData() const
     }
 
     const AVSMatchPlayerState* Player = GetPlayerState<AVSMatchPlayerState>();
-    Data.bSpectating = !Player || !Player->bParticipating;
+    Data.bSpectating = Data.Phase != EVSMatchHUDPhase::Waiting && (!Player || !Player->bParticipating);
     if (!Player)
     {
         return Data;
     }
     Data.LocalTeam = HUDTeam(Player->TeamId);
+    Data.bLocalAlive = Player->bParticipating && Player->bAlive;
     Data.bLocalCarrier = Match.bReady && Player->ConnectionId != 0 &&
         Match.CarrierId == Player->ConnectionId && Data.Objective == EVSMatchHUDObjective::Carried;
     Data.bCanRequestRematch = Match.bReady && Player->ConnectionId != 0 && Player->bParticipating &&

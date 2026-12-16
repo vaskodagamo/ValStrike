@@ -12,6 +12,8 @@ struct FVSRoundHUDPresentation
     FString TeamOneRole;
     FString TeamTwoRole;
     FString LocalRole;
+    FString TeamOneCount;
+    FString TeamTwoCount;
     FString PhaseLabel;
     FString RoundLabel;
 

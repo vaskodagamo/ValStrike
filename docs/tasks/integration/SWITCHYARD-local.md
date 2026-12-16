@@ -1,0 +1,18 @@
+# Switchyard · local 2v2 playtest
+
+Direct user goal following FEEL-01 on 2026-12-16 Europe/Berlin. Codex local integration session 01a1a6b0-8aa8-7373-b8bb-bc5506f451d4 is sole writer in `/Users/webproduktion3/.codex/worktrees/knife-motion/ValStrike` on `codex/knife-motion`, base `0ac29c9`. One local candidate only. No central board edits, other checkouts, paid jobs, publication, merges, device changes or ownership transfer. KNIFE-01-C2 and INT-ART-05-C1 remain reserved to their named owners. The practice process stays open for the player. Heavy integration runs sequentially through Scripts/with_ue_slot.py after release, with no retry on exit 75.
+
+## First round trace and priorities
+
+1. **Explain the live round.** Escape opens the private address and optional key form. Team assignment and possession follow join. The player waiting for the fourth client has no roster requirement on screen. The default 30 s preparation does not move the pawn. Only the preview fixtures explain why. Active play supplies four private E/G prompts, but the role, objective and result are disconnected. The rules have four decisive reasons, of which zero reach the live result via the status line. The three-second result clock is likewise missing. Give all four players the correct next step without leaking eligibility, including halftime, death, late join and a rematch.
+2. **Make Site A identifiable on every approach.** [Existing observations](../../reviews/site01/REVIEW.md) identify a blind Service turn and an obscured A from Transformer. Preserve collision and the existing amber pad. Compare both views and moving silhouettes in the same scene, with HUD and ordinary FOV.
+3. **Prove play under a full roster.** The current test_match.py uses two persistent clients and a temporary connection. Verify two actual clients per team, both objective results, elimination, clean resets, swap, disconnect recovery and rematch. Carry the prior feel improvements into match play, address airborne crouch drift and verify remote animation, feedback and frame pacing. This trace is a source review, not human acceptance.
+
+## PLAY-03 · live round feedback
+
+Own this brief, docs/workstreams/switchyard-local.md and these local paths under Source/ValStrike
+- Match/VSMatchGameMode.cpp and Match/VSMatchGameState.h for presentation-only state publication and the round deadline
+- Match/VSMatchPlayerController.cpp and VSMatchHUDData.h for the read-only adapter
+- UI/Round/VSRoundHUDPresentation.{cpp,h}, UI/Round/VSRoundHUDPresentationTests.cpp, UI/Round/VSRoundHUDPreview.cpp and VSHUD.cpp for role, status, result, input hints and layout
+
+Rules, server decisions, eligibility, team allocation, menus, bindings, content and unrelated smokes are read-only. Complete when real server data explains the roster, role, objective, result and next step, with correct privacy and phase resets. V2 integration uses the existing ValStrike.UI.RoundPresentation test and Tests/UI/Round/preview_round_hud.py on Site01 at both sizes, then checks live clients. New cases cover the missing roster, reason and halftime transitions in the existing test. Record evidence and risks in one local handoff. Subsequent packages require scoped paths before implementation.

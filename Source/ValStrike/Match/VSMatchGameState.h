@@ -16,6 +16,13 @@ struct VALSTRIKE_API FVSMatchRepState
     UPROPERTY() uint8 Winner = 0;
     UPROPERTY() uint8 Result = 0;
     UPROPERTY() uint8 ObjectiveState = 0;
+    UPROPERTY() uint8 RoundReason = 0;
+    UPROPERTY() uint8 MinimumPerTeam = 0;
+    UPROPERTY() uint8 RosterOne = 0;
+    UPROPERTY() uint8 RosterTwo = 0;
+    UPROPERTY() uint8 LivingOne = 0;
+    UPROPERTY() uint8 LivingTwo = 0;
+    UPROPERTY() double ResultEndsSeconds = 0.0;
     UPROPERTY() int32 ScoreOne = 0;
     UPROPERTY() int32 ScoreTwo = 0;
     UPROPERTY() int32 CompletedRounds = 0;

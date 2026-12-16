@@ -31,19 +31,26 @@ FVSMatchHUDData MakeFixture(int32 Index)
     Data.LocalTeam = EVSMatchHUDTeam::One;
     Data.AttackingTeam = EVSMatchHUDTeam::One;
     Data.TotalRounds = 6;
+    Data.MinimumPerTeam = 2;
+    Data.RosterOne = Data.RosterTwo = 2;
+    Data.LivingOne = 2;
+    Data.LivingTwo = 1;
+    Data.bLocalAlive = true;
     // These are frozen fixture timestamps. They are never an authoritative clock.
     Data.ServerNowSeconds = 100.0;
     switch (Index)
     {
     case 1:
         Data.Phase = EVSMatchHUDPhase::Waiting;
-        Data.StatusText = TEXT("Waiting for a player on each team.");
+        Data.RosterTwo = 1;
+        Data.bLocalAlive = false;
         break;
     case 2:
         Data.Phase = EVSMatchHUDPhase::Preparation;
         Data.bHasPhaseDeadline = true;
         Data.PhaseDeadlineSeconds = 107.6;
-        Data.StatusText = TEXT("Prepare to attack site A.");
+        Data.Objective = EVSMatchHUDObjective::Carried;
+        Data.bLocalCarrier = true;
         break;
     case 3:
     case 4:
@@ -53,7 +60,6 @@ FVSMatchHUDData MakeFixture(int32 Index)
         Data.Objective = EVSMatchHUDObjective::Carried;
         Data.bLocalCarrier = true;
         Data.InteractionPrompt = TEXT("Hold E to plant at site A  |  G to drop");
-        Data.StatusText = TEXT("You carry the device. Reach site A.");
         if (Index == 4)
         {
             Data.bInteractionActive = true;
@@ -70,7 +76,6 @@ FVSMatchHUDData MakeFixture(int32 Index)
         Data.bInteractionActive = true;
         Data.InteractionProgress = 0.64f;
         Data.InteractionPrompt = TEXT("Hold E to defuse");
-        Data.StatusText = TEXT("Device armed at site A.");
         break;
     case 6:
         Data.Phase = EVSMatchHUDPhase::Active;
@@ -78,7 +83,6 @@ FVSMatchHUDData MakeFixture(int32 Index)
         Data.bHasPhaseDeadline = true;
         Data.PhaseDeadlineSeconds = 158.0;
         Data.InteractionPrompt = TEXT("Press E to retrieve the device");
-        Data.StatusText = TEXT("The device has been dropped.");
         break;
     case 7:
         Data.Phase = EVSMatchHUDPhase::Active;
@@ -94,7 +98,7 @@ FVSMatchHUDData MakeFixture(int32 Index)
         Data.Objective = EVSMatchHUDObjective::Detonated;
         Data.bHasPhaseDeadline = true;
         Data.PhaseDeadlineSeconds = 102.2;
-        Data.StatusText = TEXT("Device detonated. Teams swap attack and defense next round.");
+        Data.Reason = EVSMatchHUDReason::Detonation;
         break;
     case 9:
         Data.Phase = EVSMatchHUDPhase::Active;
@@ -105,7 +109,6 @@ FVSMatchHUDData MakeFixture(int32 Index)
         Data.Objective = EVSMatchHUDObjective::Carried;
         Data.bHasPhaseDeadline = true;
         Data.PhaseDeadlineSeconds = 177.4;
-        Data.StatusText = TEXT("Team 1 now defends site A.");
         break;
     case 10:
         Data.Phase = EVSMatchHUDPhase::Resolved;
@@ -125,7 +128,7 @@ FVSMatchHUDData MakeFixture(int32 Index)
         Data.bDraw = Index == 12;
         Data.Winner = Index == 11 ? EVSMatchHUDTeam::One : EVSMatchHUDTeam::None;
         Data.bCanRequestRematch = true;
-        Data.StatusText = TEXT("The six-round match is complete.");
+        Data.Reason = EVSMatchHUDReason::Elimination;
         break;
     case 13:
         Data.Phase = EVSMatchHUDPhase::Active;
@@ -157,7 +160,7 @@ FVSMatchHUDData MakeFixture(int32 Index)
         Data.TeamTwoScore = 3;
         Data.CompletedRounds = 5;
         Data.Objective = EVSMatchHUDObjective::Defused;
-        Data.StatusText = TEXT("Device defused. Team 2 wins the round.");
+        Data.Reason = EVSMatchHUDReason::Defuse;
         break;
     }
     return Data;
