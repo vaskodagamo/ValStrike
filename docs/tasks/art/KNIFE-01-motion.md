@@ -1,0 +1,7 @@
+# KNIFE-01 first-person motion
+
+The user requested a corrected first-person hold, Mouse 1 swing, Mouse 2 heavier stab and equip flip, then added a separate inspect on 2026-12-16. The supplied pictures and multi-model video guide the glove silhouette and composition. Use original ValStrike assets and movement. Keep existing left/right inputs, damage and action times. No extra conditional attack.
+
+Codex character artist `01a1a6b0-8aa8-7373-b8bb-bc5506f451d4` prepares this local art candidate on `codex/knife-motion` at `/Users/webproduktion3/.codex/worktrees/knife-motion/ValStrike`, from `153b37f2cb065fc25f144856d3aa12153ead71c3`. Only new files in `Art/Source/Characters/FPArms03/KnifeMotion/`, `docs/assets/knife-motion/`, this brief and [the handoff](../../workstreams/knife-motion.md). Sole author for this pass. No other contributor checkout, native asset, prior source, shared code, game rules or central log edits. No paid jobs.
+
+Stop at animation-only exports and a preview. Include the same hold in idle and locomotion so entering or exiting the four actions preserves the wrist pose. Use the existing FPArms03 KnifePilot skeleton and K01 attachment, the KNIFE-01 clip contract and current native camera framing. V1 checks cover exported clips, markers, matched source and reimport review, framing, original rig and diff. Native integration retains Unreal import, reopen and rendered verification. Inspect is a separate first-person cosmetic clip. Hand off a new input and playback to the gameplay and native owners. No publication or merge.
