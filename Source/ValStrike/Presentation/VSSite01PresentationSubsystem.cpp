@@ -6,7 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
-#include "ValStrike.h"
+#include "../ValStrike.h"
 
 namespace
 {

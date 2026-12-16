@@ -659,11 +659,11 @@ private:
             if (S.CompletedRounds % 3 == 2)
             {
                 const bool Last = S.CompletedRounds == 5;
-                Shooter = Last ? Defenders[0] : Attackers[0];
+                DuelController = Last ? Defenders[0] : Attackers[0];
                 Victims[0] = Last ? Attackers[0] : Defenders[0];
                 Victims[1] = Last ? Attackers[1] : Defenders[1];
                 if (!Duel(Site, 0)) { Finish(TEXT("duel_position")); return; }
-                Stage(D, FirstDuel + static_cast<int32>(State(Shooter.Get())->ConnectionId), Now);
+                Stage(D, FirstDuel + static_cast<int32>(State(DuelController.Get())->ConnectionId), Now);
             }
             else if (S.CompletedRounds % 3 == 1 || FirstMatchComplete)
             {
@@ -711,14 +711,14 @@ private:
         }
         if (D->Stage >= FirstDuel && D->Stage < SecondDuel && T > 3.45)
         {
-            if (!Pawn(Shooter.Get()) || !Pawn(Victims[0].Get())) { Finish(TEXT("duel_pawn_lost")); return; }
-            const auto& Gun = Pawn(Shooter.Get())->GetRifleComponent()->GetState();
+            if (!Pawn(DuelController.Get()) || !Pawn(Victims[0].Get())) { Finish(TEXT("duel_pawn_lost")); return; }
+            const auto& Gun = Pawn(DuelController.Get())->GetRifleComponent()->GetState();
             Check(TEXT("real_elimination"), Gun.ShotsFired > 0 && !Pawn(Victims[0].Get())->GetHealthComponent()->IsAlive() &&
                 M.LivingOne + M.LivingTwo == 3, FString::Printf(TEXT("shots=%u survivors=%d"), Gun.ShotsFired, M.LivingOne + M.LivingTwo));
             Check(TEXT("reload"), !Gun.bReloading && Gun.Magazine == 30 && Gun.Reserve == 90 - static_cast<int32>(Gun.ShotsFired),
                 FString::Printf(TEXT("mag=%d reserve=%d"), Gun.Magazine, Gun.Reserve));
             if (!Duel(Site, 1)) { Finish(TEXT("second_duel_position")); return; }
-            Stage(D, SecondDuel + static_cast<int32>(State(Shooter.Get())->ConnectionId), Now);
+            Stage(D, SecondDuel + static_cast<int32>(State(DuelController.Get())->ConnectionId), Now);
         }
         if (D->Stage == DropCarrier && Players.Num() == 3 && S.Objective.State == R::DeviceState::Dropped)
         {
@@ -759,7 +759,7 @@ private:
     bool Duel(const FVector& Site, int32 Index)
     {
         const FVector Origin = Site + FVector(-200, Index ? 210 : -110, 0);
-        auto* PC = Shooter.Get();
+        auto* PC = DuelController.Get();
         auto* Target = Victims[Index].Get();
         if (!Place(PC, Origin) || !Place(Target, Origin + FVector(280, 0, 0))) { return false; }
         const FRotator Aim = (Target->GetPawn()->GetActorLocation() + FVector(0, 0, 71) - PC->GetPawn()->GetPawnViewLocation()).Rotation();
@@ -923,7 +923,7 @@ private:
     int32 PreviousOne = 0, PreviousTwo = 0, ReturnPort = 0;
     uint64 DepartedId = 0, SampleRound = 0;
     double ReturnAt = 0, LastSample = 0;
-    TWeakObjectPtr<AVSMatchPlayerController> Planter, Defuser, Shooter, Victims[2];
+    TWeakObjectPtr<AVSMatchPlayerController> Planter, Defuser, DuelController, Victims[2];
     TArray<FString> Rounds, Results, FrameSamples;
 
     void BeforeTick(UWorld* World, ELevelTick Type, float Delta)
