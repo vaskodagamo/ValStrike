@@ -78,6 +78,28 @@ int main()
     const double Nan = std::numeric_limits<double>::quiet_NaN();
     const double Inf = std::numeric_limits<double>::infinity();
 
+    // A second click cannot bypass cadence, and a late frame consumes one pulse.
+    Expect(!LocalPulseDue(.05, .12, .12, false), "rapid re-press stays silent");
+    Expect(LocalPulseDue(.115, .12, .12, false), "near-deadline press");
+    Expect(LocalPulseDue(11.0 / 60, .2, .2, false), "valid pistol re-press at 60 Hz");
+    Expect(!LocalPulseDue(10.0 / 60, .2, .2, false), "early pistol re-press");
+    Expect(NextDeadline(.115, .12, .12) == .24, "no rate credit");
+    Expect(!LocalPulseDue(.6, NextDeadline(.6, .12, .12), .12, true), "no catch-up burst");
+    for (int Fps : {30, 60, 120, 144})
+    {
+        double Deadline = 0;
+        int Pulses = 0;
+        for (int Frame = 0; Frame < 2 * Fps; ++Frame)
+        {
+            const double Now = static_cast<double>(Frame) / Fps;
+            if (!LocalPulseDue(Now, Deadline, .12, true)) { continue; }
+            Expect(Now + ArrivalTolerance(.12) >= Deadline, "local pulse in server window");
+            Deadline = NextDeadline(Now, Deadline, .12);
+            ++Pulses;
+        }
+        Expect(Pulses >= 15 && Pulses <= 17, "two-second held cadence");
+    }
+
     // Reason names are the rejection counter keys the smoke suites read.
     {
         Expect(Named(Result::Owner, "owner") && Named(Result::Sequence, "sequence") && Named(Result::Dead, "dead")

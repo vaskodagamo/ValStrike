@@ -92,6 +92,19 @@ constexpr double MinAimDot = 0.9396926;
 // Absorbs one 60 Hz scheduling frame without granting sustained rate credit.
 inline double ArrivalTolerance(double FireInterval) { return std::min(0.02, FireInterval * 0.2); }
 
+// A press gets the full server window. Held repeats reserve half for jitter.
+// A hitch never queues a burst of catch-up shots.
+inline bool LocalPulseDue(double Now, double Deadline, double Interval, bool HeldRepeat)
+{
+    const double Window = ArrivalTolerance(Interval) * (HeldRepeat ? .5 : 1.0);
+    return Now + Window >= Deadline;
+}
+
+inline double NextDeadline(double Now, double Deadline, double Interval)
+{
+    return std::max(Now, Deadline) + Interval;
+}
+
 inline bool IsValidSequence(std::uint32_t ShotId, std::uint32_t LastRequestId)
 {
     const std::uint32_t Delta = ShotId - LastRequestId;

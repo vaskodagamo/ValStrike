@@ -5,6 +5,7 @@
 #include "../Combat/VSWeaponLoadoutComponent.h"
 #include "VSMuzzleFlashState.h"
 #include "VSRiflePresentationState.h"
+#include "VSViewmodelMotion.h"
 #include "VSWeaponPresentationComponent.generated.h"
 
 class AVSCharacter;
@@ -46,8 +47,8 @@ public:
     uint32 GetReloadStartCount() const { return ReloadStartCount; }
     bool IsFlashActive() const { return MuzzleFlash.IsActive(); }
     bool IsReloadPoseActive() const { return bReloading; }
-    float GetKickAmount() const { return KickRemaining; }
-    float GetReloadWeight() const { return FMath::SmoothStep(0.0f, 1.0f, ReloadWeight); }
+    float GetKickAmount() const { return Pulse.Kick; }
+    float GetReloadWeight() const { return FMath::SmoothStep(0.0f, 1.0f, ReloadPose.Weight); }
     // World-space Muzzle socket of the view this instance renders (first person
     // for the local viewer, world model otherwise). False while hidden.
     bool GetMuzzleTransform(FTransform& Out) const;
@@ -94,12 +95,12 @@ protected:
     // Seconds the muzzle flash shows per accepted-shot pulse. The pulse frame always renders.
     UPROPERTY(EditDefaultsOnly, Category = "Weapon Presentation")
     float FlashDuration = 0.065f;
-    // Viewmodel kick at the moment of a pulse: cm back along the body's -X, and degrees of pitch up.
+    // Viewmodel kick at the peak of a pulse: cm back along the body's -X, and degrees of pitch up.
     UPROPERTY(EditDefaultsOnly, Category = "Weapon Presentation")
     float KickBack = 2.0f;
     UPROPERTY(EditDefaultsOnly, Category = "Weapon Presentation")
     float KickPitch = 1.8f;
-    // Kick fraction recovered per second (linear); 9 settles in about 110 ms.
+    // Controls the decay rate after the initial 21 ms rise.
     UPROPERTY(EditDefaultsOnly, Category = "Weapon Presentation")
     float KickRecovery = 9.0f;
     // Short prefix for created component names, e.g. R01.
@@ -129,14 +130,12 @@ private:
     FTransform ActiveWorldGrip;
     VSRiflePresentation::State State;
     VSMuzzleFlash::State MuzzleFlash;
-    float KickRemaining = 0;
+    VSViewmodel::Pulse Pulse;
+    VSViewmodel::Motion Motion;
     float EquipAge = 0;
     float EquipBlend = 1;
     float BreathPhase = 0;
-    float StepPhase = 0;
-    float Travel = 0;
-    float Strafe = 0;
-    float ReloadWeight = 0;
+    VSViewmodel::Reload ReloadPose;
     bool bVisible = false;
     bool bReloading = false;
     uint32 ShotPulseCount = 0;

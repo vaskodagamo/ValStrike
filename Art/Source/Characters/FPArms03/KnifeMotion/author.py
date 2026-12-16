@@ -123,13 +123,19 @@ def reset():
     bpy.context.view_layer.update()
 
 
-def move(side, hand_pose, axis):
+def move(side, hand_pose, axis, roll=None):
     """Preserve forearm length and carry wrist roll through the forearm."""
     name = 'forearm_' + side
     hn = 'hand_' + side
     hand_data = arm.data.bones[hn].matrix_local
     z = (hand_pose @ hand_data.inverted()).to_3x3() @ Vector((0, 0, 1))
     u = Vector(axis).normalized()
+    if roll is not None and side == 'r':
+        # Move the elbow with the arm when the hand would overextend.
+        forward = (hand_pose @ hand_data.inverted()).to_3x3() @ Vector((1, 0, 0))
+        bend = u.angle(forward)
+        if bend > radians(27.5):
+            u = u.slerp(forward.normalized(), 1 - radians(27.5) / bend)
     v = z.cross(u).normalized()
     span = (rest[name].translation - rest[hn].translation).length
     elbow = hand_pose.translation - span * u
@@ -137,18 +143,27 @@ def move(side, hand_pose, axis):
     m = Matrix((u, v, u.cross(v))).transposed().to_4x4()
     bones[name].matrix = trans(elbow) @ m @ trans(-ref.translation) @ ref
     bpy.context.view_layer.update()
+    if roll:
+        # Keep the distal twist and wrist in place. The elbow follows part of the roll.
+        distal = bones['forearm_twist_' + side]
+        saved = distal.matrix.copy()
+        delta = Matrix.Rotation(radians(-.45 * roll), 4, u)
+        bones[name].matrix = trans(elbow) @ delta @ trans(-elbow) @ bones[name].matrix
+        bpy.context.view_layer.update()
+        distal.matrix = saved
+        bpy.context.view_layer.update()
     bones[hn].matrix = hand_pose
     bpy.context.view_layer.update()
 
 
-def setpose(r, l, curl=0):
+def setpose(r, l, curl=0, articulate=False):
     reset()
     center = Vector(r[:3]) - origin
     frame = trans(center) @ orient(*r[3:6])
     hp = frame @ model.inverted() @ rest['hand_r']
-    move('r', hp, r[6:])
+    move('r', hp, r[6:], r[5] - R0[5] if articulate else None)
     hl = trans(Vector(l[:3]) - origin) @ orient(*l[3:6]) @ arm.data.bones['hand_l'].matrix_local.to_quaternion().to_matrix().to_4x4()
-    move('l', hl, l[6:])
+    move('l', hl, l[6:], l[5] - L0[5] if articulate else None)
     for d, angles, spread in [('thumb', (0, 8, 7), -5), ('index', (8, 18, 14), -4), ('middle', (13, 23, 14), 0), ('ring', (16, 27, 19), 3), ('pinky', (21, 33, 23), 6)]:
         for i, angle in enumerate(angles, 1):
             b = bones[f'{d}_{i:02d}_l']
@@ -164,26 +179,27 @@ R0 = (35, -14, -8.1, 86, 14, 182, 17, 6, 14)
 L0 = (34, 15, -15.4, -22, 10, 26, 17, -8, 8, -.76)
 slash = [
     (0, R0),
-    (3, (33, -18, -7, 77, 19, 173, 16, 2, 14)),
-    (5, (33, -19, -5.1, 67, 16, 166, 17, 1, 14)),
-    (9, (37, -14, -1.8, 94, -5, 166, 17, 7, 13)),
-    (12, (38, -6, -1.7, 108, -5, 169, 16, 11, 13)),
-    (15, (36, -3, -1.7, 112, -3, 173, 15, 12, 12)),
-    (20, (33, -7, -4.2, 100, 8, 181, 16, 10, 11)),
-    (28, (35, -14.6, -8.2, 86, 16, 183, 17, 6, 14)),
+    (3, (33.5, -17.5, -7, 77, 16, 177, 17, 3, 14)),
+    (5, (33.8, -18.1, -5.3, 76, 11, 171, 17, 3, 14)),
+    (9, (37, -13.6, -2.35, 91, -3, 165, 17, 7, 13)),
+    (13, (38, -5.4, -2.6, 105, -6, 165, 16, 11, 13)),
+    (16, (36.5, -3.4, -3.35, 110, -4, 170, 15, 12, 12)),
+    (21, (33.5, -7.3, -5, 102, 6, 179, 16, 10, 12)),
+    (29, (34.7, -14.4, -8.35, 85, 15, 183, 17, 6, 14)),
     (33, R0)
 ]
 stab = [
     (0, R0),
-    (5, (34, -17.2, -7.3, 81, 16, 174, 17, 3, 14)),
-    (10, (32, -17, -6, 70, 18, 171, 17, 2, 14)),
-    (13, (32, -18, -5, 61, 15, 168, 16, 1, 16)),
-    (18, (46, -8.5, -3.2, 28, 9, 161, 13, 3, 20)),
-    (19, (47, -8, -3.3, 27, 8, 160, 13, 3, 20)),
-    (22, (45, -8.3, -4, 29, 8, 160, 13, 3, 20)),
-    (29, (40, -10, -5.7, 41, 10, 165, 14, 4, 18)),
-    (39, (34, -14.5, -6.8, 68, 16, 172, 16, 3, 15)),
-    (48, (35, -14.4, -8.2, 88, 16, 182, 17, 6, 14)),
+    (5, (33.5, -16.3, -7.6, 81, 16, 180, 17, 4, 14)),
+    (9, (31.7, -17.8, -6.8, 70, 18, 176, 17, 2, 15)),
+    (12, (33.3, -16.6, -5.8, 58, 16, 174, 16, 1, 17)),
+    (15, (39.5, -13.1, -4.1, 49, 12, 169, 15, 6, 19)),
+    (18, (46, -10.6, -3.35, 42, 9, 164, 13, 10, 21)),
+    (20, (47, -10, -3.55, 40, 8, 162, 13, 10, 21)),
+    (24, (44.8, -10.4, -4.75, 41, 8, 163, 13, 9, 21)),
+    (31, (38.3, -12.2, -6.4, 52, 10, 170, 15, 5, 19)),
+    (41, (33.7, -14.9, -7.4, 74, 16, 179, 16, 4, 15)),
+    (49, (34.8, -14.2, -8.25, 87, 15, 183, 17, 6, 14)),
     (54, R0)
 ]
 lslash = [
@@ -199,7 +215,7 @@ lstab = [
     (0, L0),
     (10, (36, 13, -13, -25, 7, 26, 17, -10, 11, -.24)),
     (19, (32, 20, -13, -22, 4, 36, 17, -10, 11, .38)),
-    (25, (32, 20, -14, -22, 4, 43, 17, -9, 11, .48)),
+    (25, (33, 19.8, -13.55, -22, 4, 43, 17, -9, 11, .48)),
     (39, (34, 15, -14, -27, 6, 37, 16, -10, 10, -.07)),
     (54, L0)
 ]
@@ -220,23 +236,23 @@ lequip = [
 ]
 inspect = [
     (0, R0),
-    (7, (35, -14.7, -8.1, 84, 14, 180, 17, 5, 14)),
-    (22, (31, -10.7, -3.2, 92, 23, 180, 16, 5, 16)),
-    (35, (29, -8.8, -2.35, 97, 25, 187, 16, 6, 16)),
-    (52, (28.5, -8.1, -2.5, 99, 22, 195, 17, 7, 15)),
-    (68, (29.5, -8.5, -2.25, 96, 25, 192, 17, 7, 15)),
-    (88, (31, -10, -3.2, 88, 34, 169, 16, 3, 17)),
-    (102, (32, -11.2, -3.55, 86, 36, 166, 15, 2, 18)),
-    (115, (32, -11.8, -3.65, 87, 34, 170, 15, 3, 18)),
-    (135, (35, -14.3, -8.2, 87, 16, 182, 17, 6, 14)),
+    (8, (34, -14.7, -8.5, 84, 13, 181, 17, 5, 14)),
+    (23, (31.5, -10.5, -4.55, 90, 20, 177, 17, 5, 15)),
+    (36, (29.6, -8, -2.8, 95, 25, 181, 16, 6, 16)),
+    (55, (29.3, -7.4, -2.9, 97, 23, 188, 16, 7, 16)),
+    (70, (30, -8.2, -3.2, 95, 22, 189, 16, 6, 16)),
+    (88, (32.4, -11.5, -4.3, 85, 26, 179, 16, 3, 17)),
+    (103, (33, -12.3, -4, 81, 27, 173, 16, 2, 17)),
+    (114, (33, -12.4, -4.25, 82, 26, 173, 16, 2, 17)),
+    (132, (34.7, -14.1, -8.35, 87, 14, 181, 17, 6, 14)),
     (144, R0)
 ]
 linspect = [
     (0, L0),
-    (21, (34, 14, -16.6, -23, 10, 26, 18, -8, 8, -.25)),
-    (57, (35, 14, -16, -24, 8, 28, 17, -8, 9, -.35)),
-    (85, (33, 15, -16, -24, 9, 30, 17, -8, 9, -.08)),
-    (112, (34, 14, -16.3, -24, 10, 28, 17, -8, 8, -.19)),
+    (21, (34, 14, -15.8, -23, 10, 26, 18, -8, 8, -.25)),
+    (57, (35, 13, -14.6, -25, 10, 23, 17, -8, 9, -.6)),
+    (85, (34, 15, -15.7, -24, 9, 30, 17, -8, 9, -.08)),
+    (112, (34, 14, -15.8, -24, 10, 28, 17, -8, 8, -.19)),
     (144, L0)
 ]
 cl['clips']['Inspect'] = dict(start=1, end=145, duration=2.4, action='A_FPArms03_KnifeInspect', fps=60, root_motion=False)
@@ -296,6 +312,34 @@ basis = {b.name: b.matrix_basis.copy() for b in bones}
 model = prop.matrix_world.copy()
 
 
+# Positive values relax the fitted grasp. Each digit takes up tension in turn.
+pressure = {
+    'Slash': [(0, (0,)), (3, (1.5,)), (8, (-2,)), (13, (-1.6,)), (22, (4,)), (30, (0,))],
+    'Stab': [(0, (0,)), (6, (3,)), (14, (-1.8,)), (22, (-2,)), (34, (4.5,)), (50, (0,))],
+    'Inspect': [(0, (0,)), (10, (-1,)), (34, (7,)), (51, (4,)), (71, (1,)),
+                (96, (6,)), (110, (3,)), (126, (-1,)), (140, (0,))]
+}
+
+
+def articulate_hands(kind, t, curl):
+    # Offset from the fitted basis, never release the attachment or cross the thumb.
+    for digit, delay, weight in [('index', 0, .8), ('middle', .65, .26),
+                                 ('ring', 1.2, .5), ('pinky', 2, 1.25), ('thumb', .8, .14)]:
+        slack = ease(pressure[kind], t - delay)[0] * weight
+        if kind == 'Inspect' and digit == 'index':
+            slack += ease([(0, (0,)), (27, (5,)), (49, (0,)), (144, (0,))], t)[0]
+        # Lead with the little finger on the free hand. Fade the delay at the loop seam.
+        lag = ease(paths[kind][1], t - (2 - delay) * 1.35)[9] - curl
+        lag *= min(1, (paths[kind][1][-1][0] - t) / 4)
+        for i, share in enumerate((.42, 1, .58), 1):
+            right = bones[f'{digit}_{i:02d}_r']
+            right.matrix_basis = right.matrix_basis @ rotate('X', slack * share)
+            left = bones[f'{digit}_{i:02d}_l']
+            flex = (curl - L0[9]) * 5 if digit == 'thumb' else lag * 17
+            left.matrix_basis = left.matrix_basis @ rotate('X', -flex * share)
+    refresh()
+
+
 def candidate(kind, t):
     if kind in paths:
         r, l = (ease(keys, t) for keys in paths[kind])
@@ -320,7 +364,9 @@ def candidate(kind, t):
             l[1] += 0.54 * sin(cycle)
             l[2] -= 0.55 * sin(2 * cycle)
             l[4] += 1.8 * sin(cycle)
-    setpose(r, l[:9], l[9])
+    setpose(r, l[:9], l[9], kind in pressure)
+    if kind in pressure:
+        articulate_hands(kind, t, l[9])
     if kind == 'Equip' and 6 < t < 18:
         # One turn on the attachment bone, keeping the static mesh attached.
         u = (t - 6) / 12
@@ -458,12 +504,27 @@ for kind, clip in clips.items():
     targets[kind] = []
     for t in range(clip['end']):
         candidate(kind, t)
+        if kind in pressure:
+            forward = (bones['hand_r'].matrix @ arm.data.bones['hand_r'].matrix_local.inverted()).to_3x3() @ Vector((1, 0, 0))
+            axis = bones['hand_r'].head - bones['forearm_r'].head
+            assert forward.angle(axis) <= radians(27.51), (kind, t, 'wrist')
         samples.append({b.name: b.matrix_basis.copy() for b in bones})
         targets[kind].append(poses(arm))
     if args.bake:
         actions[kind] = make_action(clip, samples)
-        export(actions[kind], exports / (clip['action'] + '.fbx'), clip['end'])
+        path = exports / (clip['action'] + '.fbx')
+        if kind in pressure or not path.exists():
+            export(actions[kind], path, clip['end'])
 if args.bake:
+    # Component-space checkpoints catch stale native clips even when their lengths match.
+    checks = {}
+    for kind, tick in [('Inspect', 34), ('Inspect', 103), ('Slash', 9), ('Stab', 18)]:
+        row = checks.setdefault(kind, {})
+        row[tick] = {}
+        for bone in ('hand_r', 'index_03_r', 'pinky_03_r', 'thumb_03_r', 'hand_l'):
+            x, y, z = targets[kind][tick][bone].translation
+            row[tick][bone] = [round(v, 4) for v in (x, -y, z)]
+    (root / 'checkpoints.json').write_text(json.dumps(checks, indent=2) + '\n')
     bpy.data.libraries.write(str(library), set(actions.values()), fake_user=True, compress=True)
     for a in actions.values():
         bpy.data.actions.remove(a)

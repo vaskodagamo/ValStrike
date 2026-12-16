@@ -1,5 +1,6 @@
 #include "../../Source/ValStrike/Presentation/VSRiflePresentationState.h"
 
+#include "../../Source/ValStrike/Presentation/VSViewmodelMotion.h"
 #include <cstdio>
 #include <limits>
 
@@ -125,6 +126,58 @@ void DeathAndRevival()
 
 int main()
 {
+    const auto Check = [](bool Ok, const char* What)
+    {
+        ++Checks;
+        if (!Ok) { ++Failures; std::fprintf(stderr, "FAIL %s\n", What); }
+    };
+    VSViewmodel::Pulse Pulse;
+    Pulse.Trigger();
+    Check(Pulse.Kick > 0 && Pulse.Kick < 1, "immediate recoil with headroom");
+    Pulse.Advance(.021f, 12);
+    Check(Pulse.Kick == 1, "full arm response");
+    Pulse.Advance(.099f, 12);
+    Check(Pulse.Slide == 0 && Pulse.Kick > 0 && Pulse.Kick < .1f, "slide precedes arm recovery");
+    const float Tail = Pulse.Kick;
+    Pulse.Trigger();
+    Check(Pulse.Kick > .38f && Pulse.Kick < 1, "retrigger carries residual");
+    Pulse.Advance(1, 12);
+    Check(Pulse.Kick == 0 && Pulse.Slide == 0, "a hitch settles the pose");
+    for (int Fps : {30, 60, 120})
+    {
+        VSViewmodel::Reload Reload;
+        Reload.Weight = 1;
+        Reload.Advance(.4f, true, false);
+        Check(Reload.Weight == 1, "late attachment holds until a real stop");
+        Reload.Advance(1.f / Fps, false, true);
+        Check(Reload.Weight == 0, "shot immediately returns the assembly");
+        Reload.Remaining = 2;
+        for (int I = 0; I < Fps; ++I) { Reload.Advance(1.f / Fps, true, false); }
+        Check(Reload.Weight == 1, "withdrawn at midpoint");
+        for (int I = 0; I < Fps; ++I) { Reload.Advance(1.f / Fps, true, false); }
+        Check(Reload.Weight < .01f, "seated by reload completion");
+        VSViewmodel::Motion View;
+        VSViewmodel::Pulse Fire;
+        Fire.Trigger();
+        for (int I = 0; I < Fps; ++I)
+        {
+            View.Advance(1.f / Fps, true, 194, 0, 0, 179, 0);
+            Fire.Advance(.12f / Fps, 12);
+        }
+        Check(std::abs(Tail - Fire.Kick) < 1.e-5f, "time-based recovery");
+        Check(std::abs(View.Phase - 194.f / (148.f + 46.f * 34.f / 160.f) + 1.f) < .00001f, "distance-based gait");
+        const float Travel = View.Travel;
+        const float Phase = View.Phase;
+        View.Advance(1.f / Fps, false, 194, 0, -600, -179, 0);
+        Check(View.Phase == Phase && View.Travel > 0 && View.Travel < Travel, "fade into air");
+        Check(View.Yaw > 0 && View.Yaw < .15f, "wrap turns across 180 degrees");
+        View.Advance(1.f / Fps, true, 0, 0, 0, -179, 0);
+        Check(View.Landing == 0, "no contact snap");
+        View.Advance(.05f, true, 0, 0, 0, -179, 0);
+        Check(View.Landing > .5f && View.Landing < 1, "bounded landing");
+        View.Advance(.6f, true, 0, 0, 0, -179, 0);
+        Check(View.Landing < .001f, "no repeat when grounded");
+    }
     AttachmentAndRejoin();
     FirstObservationAndUnavailableState();
     DuplicateBatchAndResetCounters();

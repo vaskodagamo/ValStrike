@@ -4,6 +4,7 @@
 #include "Animation/AnimInstance.h"
 #include "Components/ActorComponent.h"
 #include "VSKnifePresentationEvents.h"
+#include "VSViewmodelMotion.h"
 #include "VSKnifePresentationComponent.generated.h"
 
 class UAnimSequence;
@@ -86,7 +87,8 @@ protected:
 private:
     void HandleCue(const FVSKnifeCueEvent& Event);
     bool IsFirstPersonView() const;
-    void PlayArms(UAnimSequence* Clip, bool bLoop);
+    void PlayArms(UAnimSequence* Clip);
+    void ClearArmsAction();
 
     FVSKnifePresentationEvents Events;
     TWeakObjectPtr<AVSCharacter> Character;
@@ -101,8 +103,42 @@ private:
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsStab;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsInspect;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> ArmsCurrent;
-    // Seconds left of a one-shot first-person clip (equip, attack or inspect) before idle/locomotion.
-    float ArmsActionRemaining = 0.0f;
+    UPROPERTY(Transient) TObjectPtr<UAnimSequence> Outgoing;
+    double ActionStarted = 0;
+    float OutgoingTime = 0;
+    float OutgoingWeight = 0;
+    float IdleTime = 0;
+    VSViewmodel::Motion Motion;
+};
+
+// The presentation component owns all clip references. PreUpdate takes a
+// read-only snapshot before worker evaluation, as for the third-person body.
+struct FVSKnifeHandPose
+{
+    const UAnimSequence* Idle = nullptr;
+    const UAnimSequence* Gait = nullptr;
+    const UAnimSequence* Previous = nullptr;
+    const UAnimSequence* Action = nullptr;
+    float IdleTime = 0;
+    float GaitTime = 0;
+    float PreviousTime = 0;
+    float ActionTime = 0;
+    float Travel = 0;
+    float PreviousWeight = 0;
+    float ActionWeight = 0;
+};
+
+UCLASS(Transient, NotBlueprintable)
+class VALSTRIKE_API UVSKnifeHandAnimInstance : public UAnimInstance
+{
+    GENERATED_BODY()
+
+public:
+    FVSKnifeHandPose Pose;
+
+protected:
+    virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+    virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
 };
 
 /**

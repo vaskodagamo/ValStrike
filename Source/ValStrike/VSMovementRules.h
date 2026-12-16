@@ -32,6 +32,12 @@ constexpr double EngineGravity = 980.0; // |DefaultGravityZ| at GravityScale 1
 constexpr double BaseMaxWalkSpeed = 450.0;
 constexpr double BaseMaxWalkSpeedCrouched = 180.0;
 
+// Tighter ground starts with independent braking and unchanged in-air input.
+constexpr double GroundAcceleration = 3072.0;
+constexpr double GroundDeceleration = 2304.0;
+constexpr double GroundFriction = 8.0;
+constexpr double AirControl = 307.2 / GroundAcceleration;
+
 // Centimeters per CS2 unit for vertical motion: our height over theirs.
 constexpr double HeightScale = PlayerHeight / Cs2::PlayerHeight;
 

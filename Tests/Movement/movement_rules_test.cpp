@@ -117,6 +117,10 @@ void RunningJump()
 
 int main()
 {
+    // Full input from rest and the unboosted air response use the same max acceleration.
+    const double StartTime = MaxSpeed(BaseMaxWalkSpeed, WeaponKind::Rifle) / GroundAcceleration;
+    EXPECT(StartTime > .12 && StartTime < .14);
+    EXPECT(Near(GroundAcceleration * AirControl, 307.2, 1.e-6));
     WeaponWeight();
     JumpArc();
     CrouchJump();

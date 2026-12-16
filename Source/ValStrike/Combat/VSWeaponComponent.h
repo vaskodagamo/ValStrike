@@ -52,6 +52,7 @@ public:
     const FVSRifleState& GetState() const { return State; }
     int32 GetMagazineCapacity() const { return MagazineCapacity; }
     float GetFireInterval() const { return FireInterval; }
+    float GetReloadDuration() const { return ReloadDuration; }
     // Row of the damage table (Damage/VSDamageModel) this weapon's hits use.
     ValStrike::Damage::WeaponClass GetDamageClass() const { return DamageClass; }
     bool IsAutomatic() const { return bAutomatic; }
@@ -109,7 +110,7 @@ private:
     bool HasValidOwner() const;
     // Local view of whether the owner's loadout lets this weapon act now.
     bool IsReadyLocally() const;
-    void SendShot();
+    void SendShot(bool bHeldRepeat);
     void FinishReload();
     void CancelActions();
     void Reject(FName Reason);
@@ -126,7 +127,7 @@ private:
 
     UPROPERTY(Replicated) FVSRifleState State;
 
-    FTimerHandle LocalFireTimer;
+    double NextLocalFireTime = 0.0;
     FTimerHandle ReloadTimer;
     uint32 NextLocalShotId = 0;
     uint32 LastRequestId = 0;

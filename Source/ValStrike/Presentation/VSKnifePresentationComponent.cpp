@@ -13,6 +13,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/World.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVSKnifePresentation, Log, All);
 
@@ -57,14 +59,15 @@ UVSKnifePresentationComponent::UVSKnifePresentationComponent()
     PrimaryComponentTick.TickGroup = TG_PrePhysics;
     SetIsReplicatedByDefault(false);
     const TCHAR* MotionFolder = TEXT("/KnifeMotion");
+    const TCHAR* ActionFolder = TEXT("/KnifeMotion/Articulated");
     ArmsAsset = KnifePresentationAsset<USkeletalMesh>(KnifePresentationArmsRoot, TEXT("SK_FPArms03_KnifePilot"));
     KnifeAsset = KnifePresentationAsset<UStaticMesh>(TEXT("/Game/Art/Weapons/Knife01"), TEXT("SM_VS_Knife01"), TEXT("/Meshes"));
     ArmsEquipAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeEquip"), MotionFolder);
     ArmsIdleAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeIdle"), MotionFolder);
     ArmsLocomotionAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeLocomotion"), MotionFolder);
-    ArmsSlashAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeSlash"), MotionFolder);
-    ArmsStabAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeStab"), MotionFolder);
-    ArmsInspectAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeInspect"), MotionFolder);
+    ArmsSlashAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeSlash"), ActionFolder);
+    ArmsStabAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeStab"), ActionFolder);
+    ArmsInspectAsset = KnifePresentationAsset<UAnimSequence>(KnifePresentationArmsRoot, TEXT("A_FPArms03_KnifeInspect"), ActionFolder);
 }
 
 bool UVSKnifePresentationComponent::Initialize(AVSCharacter* InCharacter, USceneComponent* FirstPersonAnchor, USkeletalMeshComponent* Body)
@@ -96,7 +99,7 @@ bool UVSKnifePresentationComponent::Initialize(AVSCharacter* InCharacter, UScene
     Arms->SetCanEverAffectNavigation(false);
     Arms->SetCastShadow(false);
     Arms->SetOnlyOwnerSee(true);
-    Arms->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+    Arms->SetAnimInstanceClass(UVSKnifeHandAnimInstance::StaticClass());
     // Posed even while hidden, so the first visible frame after equip is never the bind pose
     // (a 40-bone evaluation; skinning still only happens when rendered).
     Arms->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
@@ -104,6 +107,8 @@ bool UVSKnifePresentationComponent::Initialize(AVSCharacter* InCharacter, UScene
     Arms->SetRelativeTransform(ArmsFromCamera);
     Arms->SetVisibility(false);
     Arms->RegisterComponent();
+    AddTickPrerequisiteComponent(InCharacter->GetCharacterMovement());
+    Arms->AddTickPrerequisiteComponent(this);
 
     auto MakeKnife = [&](const TCHAR* Name, USceneComponent* Parent, FName Bone, const FTransform& Offset, bool bFirstPerson)
     {
@@ -151,8 +156,9 @@ void UVSKnifePresentationComponent::Uninitialize()
     }
     Arms = nullptr;
     FirstPersonKnife = WorldKnife = nullptr;
-    ArmsCurrent = nullptr;
-    ArmsActionRemaining = 0.0f;
+    ClearArmsAction();
+    Motion = {};
+    IdleTime = 0;
     Character.Reset();
     BodyPresentation.Reset();
 }
@@ -170,30 +176,41 @@ bool UVSKnifePresentationComponent::IsFirstPersonView() const
     return Pawn && Pawn->IsLocallyControlled() && PC && PC->GetViewTarget() == Pawn;
 }
 
-void UVSKnifePresentationComponent::PlayArms(UAnimSequence* Clip, bool bLoop)
+void UVSKnifePresentationComponent::ClearArmsAction()
+{
+    ArmsCurrent = Outgoing = nullptr;
+    OutgoingWeight = OutgoingTime = 0;
+}
+
+void UVSKnifePresentationComponent::PlayArms(UAnimSequence* Clip)
 {
     if (!Arms || !Clip) { return; }
-    // One-shots always restart; loops only change when the clip changes.
-    if (!bLoop || Clip != ArmsCurrent)
+    ClearArmsAction();
+    const auto* Instance = Cast<UVSKnifeHandAnimInstance>(Arms->GetAnimInstance());
+    if (Instance && Clip != ArmsEquip && Instance->Pose.Action == ArmsInspect && ArmsInspect)
     {
-        Arms->PlayAnimation(Clip, bLoop);
-        ArmsCurrent = Clip;
+        // Preserve the last displayed inspect pose. The attack clock starts now
+        // and reaches full weight well before either authored impact marker.
+        Outgoing = ArmsInspect;
+        OutgoingTime = Instance->Pose.ActionTime;
+        OutgoingWeight = Instance->Pose.ActionWeight;
     }
+    ArmsCurrent = Clip;
+    ActionStarted = GetWorld()->GetTimeSeconds();
 }
 
 void UVSKnifePresentationComponent::Inspect()
 {
     const AVSCharacter* Pawn = Character.Get();
     if (!Pawn || !Arms || !ArmsInspect || !IsFirstPersonView() || !Events.IsKnifeShown()
-        || !Pawn->CanMatchCombat() || ArmsActionRemaining > 0.0f
+        || !Pawn->CanMatchCombat() || ArmsCurrent
         || Pawn->GetLoadoutComponent()->GetKnifeReadiness() != EVSWeaponReadiness::Ready)
     {
         return;
     }
     // Local only. Normal cues can interrupt immediately without shifting gameplay timers.
-    PlayArms(ArmsInspect, false);
-    ArmsActionRemaining = ArmsInspect->GetPlayLength();
-    UE_LOG(LogVSKnifePresentation, Log, TEXT("Inspect %s (%.2f s)"), *ArmsInspect->GetPathName(), ArmsActionRemaining);
+    PlayArms(ArmsInspect);
+    UE_LOG(LogVSKnifePresentation, Log, TEXT("Inspect %s (%.2f s)"), *ArmsInspect->GetPathName(), ArmsInspect->GetPlayLength());
 }
 
 void UVSKnifePresentationComponent::HandleCue(const FVSKnifeCueEvent& Event)
@@ -214,8 +231,7 @@ void UVSKnifePresentationComponent::HandleCue(const FVSKnifeCueEvent& Event)
         break;
     case EVSKnifeCue::Holster:
     case EVSKnifeCue::Cancel:
-        ArmsActionRemaining = 0.0f;
-        ArmsCurrent = nullptr;
+        ClearArmsAction();
         if (Body) { Body->PlayKnifeAction(EVSKnifeBodyAction::Stop); }
         break;
     case EVSKnifeCue::Impact:
@@ -223,8 +239,7 @@ void UVSKnifePresentationComponent::HandleCue(const FVSKnifeCueEvent& Event)
     }
     if (Clip)
     {
-        PlayArms(Clip, false);
-        ArmsActionRemaining = Clip->GetPlayLength();
+        PlayArms(Clip);
     }
     UE_LOG(LogVSKnifePresentation, Log, TEXT("%s cue=%s local=%d result=%d duration=%.2f view=%s"), *GetNameSafe(GetOwner()),
         KnifePresentationCueName(Event.Cue), Event.bLocal ? 1 : 0, static_cast<int32>(Event.Result), Event.Duration,
@@ -246,19 +261,109 @@ void UVSKnifePresentationComponent::TickComponent(float DeltaTime, ELevelTick Ti
         FirstPersonKnife->SetVisibility(bShown && bFirstPerson, false);
     }
     if (WorldKnife) { WorldKnife->SetVisibility(bShown && !bFirstPerson, false); }
-    if (!bShown) { ArmsActionRemaining = 0.0f; return; }
-    if (!bFirstPerson && ArmsInspect && ArmsCurrent == ArmsInspect)
+    auto* Instance = Arms ? Cast<UVSKnifeHandAnimInstance>(Arms->GetAnimInstance()) : nullptr;
+    if (!Instance) { return; }
+    FVSKnifeHandPose& Pose = Instance->Pose;
+    Pose = {};
+    Pose.Idle = ArmsIdle;
+    if (!bShown || !bFirstPerson)
     {
-        ArmsActionRemaining = 0.0f;
+        ClearArmsAction();
+        Motion = {};
+        return;
     }
-    if (ArmsActionRemaining > 0.0f)
+
+    const FVector Velocity = Pawn->GetVelocity();
+    const FRotator View = Pawn->GetBaseAimRotation();
+    Motion.Advance(DeltaTime, Pawn->GetCharacterMovement()->IsMovingOnGround(), Velocity.Size2D(),
+        FVector::DotProduct(Velocity, Pawn->GetActorRightVector()), Velocity.Z, View.Yaw, View.Pitch);
+    IdleTime = FMath::Fmod(IdleTime + DeltaTime, ArmsIdle->GetPlayLength());
+    Pose.IdleTime = IdleTime;
+    Pose.Gait = ArmsLocomotion;
+    Pose.GaitTime = Motion.Phase * ArmsLocomotion->GetPlayLength();
+    Pose.Travel = Motion.Travel;
+    if (ArmsCurrent)
     {
-        ArmsActionRemaining -= DeltaTime;
-        if (ArmsActionRemaining > 0.0f) { return; }
-        ArmsCurrent = nullptr;
+        const float Time = FMath::Max(0.f, static_cast<float>(GetWorld()->GetTimeSeconds() - ActionStarted));
+        const float Left = ArmsCurrent->GetPlayLength() - Time;
+        if (Left <= 0.f) { ClearArmsAction(); }
+        else
+        {
+            const float In = ArmsCurrent == ArmsEquip ? 1.f : FMath::SmoothStep(0.f, Outgoing ? .072f : .042f, Time);
+            Pose.Action = ArmsCurrent;
+            Pose.ActionTime = Time;
+            Pose.ActionWeight = In * FMath::SmoothStep(0.f, .09f, Left);
+            if (Outgoing && In < 1.f)
+            {
+                Pose.Previous = Outgoing;
+                Pose.PreviousTime = OutgoingTime;
+                Pose.PreviousWeight = OutgoingWeight;
+            }
+        }
     }
-    const bool bMoving = Pawn->GetVelocity().Size2D() > 20.0f;
-    PlayArms(bMoving ? ArmsLocomotion.Get() : ArmsIdle.Get(), true);
+    // Dampen the secondary offsets during authored actions. Keep the whole
+    // assembly together and leave control rotation and the gameplay eye alone.
+    const float Free = 1.f - FMath::Max(Pose.ActionWeight, Pose.PreviousWeight);
+    const FVector Offset(0, -.32f * Motion.Yaw - .23f * Motion.Strafe,
+        -.24f * Motion.Pitch - .55f * Motion.Landing);
+    Arms->SetRelativeLocation(ArmsFromCamera.GetLocation() + Free * Offset);
+}
+
+struct FVSKnifeHandAnimProxy final : public FAnimInstanceProxy
+{
+    explicit FVSKnifeHandAnimProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
+
+    virtual void PreUpdate(UAnimInstance* Instance, float DeltaSeconds) override
+    {
+        FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
+        Sample = CastChecked<UVSKnifeHandAnimInstance>(Instance)->Pose;
+    }
+
+    virtual bool Evaluate(FPoseContext& Output) override
+    {
+        if (!Sample.Idle) { Output.ResetToRefPose(); return true; }
+        const auto Apply = [&](const UAnimSequence* Clip, float Time, float Weight)
+        {
+            if (!Clip || Weight <= 0.f) { return; }
+            const FAnimExtractContext Context(static_cast<double>(Time));
+            if (Weight >= 1.f)
+            {
+                FAnimationPoseData Data(Output);
+                Clip->GetAnimationPose(Data, Context);
+                return;
+            }
+            FPoseContext Layer(this);
+            FAnimationPoseData Data(Layer);
+            Clip->GetAnimationPose(Data, Context);
+            for (const FCompactPoseBoneIndex Index : Output.Pose.ForEachBoneIndex())
+            {
+                FTransform Mixed;
+                Mixed.Blend(Output.Pose[Index], Layer.Pose[Index], Weight);
+                Output.Pose[Index] = Mixed;
+            }
+        };
+        if (Sample.ActionWeight < 1.f)
+        {
+            Apply(Sample.Idle, Sample.IdleTime, 1.f);
+            Apply(Sample.Gait, Sample.GaitTime, Sample.Travel);
+            Apply(Sample.Previous, Sample.PreviousTime, Sample.PreviousWeight);
+        }
+        Apply(Sample.Action, Sample.ActionTime, Sample.ActionWeight);
+        return true;
+    }
+
+private:
+    FVSKnifeHandPose Sample;
+};
+
+FAnimInstanceProxy* UVSKnifeHandAnimInstance::CreateAnimInstanceProxy()
+{
+    return new FVSKnifeHandAnimProxy(this);
+}
+
+void UVSKnifeHandAnimInstance::DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy)
+{
+    delete static_cast<FVSKnifeHandAnimProxy*>(InProxy);
 }
 
 // ---- third-person knife body ------------------------------------------------------

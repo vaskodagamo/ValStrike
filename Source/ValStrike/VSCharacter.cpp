@@ -70,11 +70,14 @@ AVSCharacter::AVSCharacter(const FObjectInitializer& ObjectInitializer)
     Movement->MaxWalkSpeed = static_cast<float>(VSMovementRules::BaseMaxWalkSpeed);
     Movement->MaxWalkSpeedCrouched = static_cast<float>(VSMovementRules::BaseMaxWalkSpeedCrouched);
     Movement->MinAnalogWalkSpeed = 0.0f;
-    Movement->MaxAcceleration = 2048.0f;
-    Movement->BrakingDecelerationWalking = 2048.0f;
+    Movement->MaxAcceleration = static_cast<float>(VSMovementRules::GroundAcceleration);
+    Movement->BrakingDecelerationWalking = static_cast<float>(VSMovementRules::GroundDeceleration);
+    Movement->GroundFriction = static_cast<float>(VSMovementRules::GroundFriction);
+    Movement->BrakingFrictionFactor = 1.0f;
+    Movement->BrakingSubStepTime = 1.0f / 75.0f;
     Movement->GravityScale = static_cast<float>(VSMovementRules::GravityScale);
     Movement->JumpZVelocity = static_cast<float>(VSMovementRules::JumpZVelocity);
-    Movement->AirControl = 0.15f;
+    Movement->AirControl = static_cast<float>(VSMovementRules::AirControl);
     Movement->SetCrouchedHalfHeight(static_cast<float>(VSMovementRules::CrouchedHalfHeight));
 
     FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));

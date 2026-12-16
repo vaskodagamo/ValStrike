@@ -20,7 +20,7 @@
 
 UVSWeaponComponent::UVSWeaponComponent()
 {
-    // Ticks only on the owning client while a view kick is recovering.
+    // Tick while holding automatic fire or recovering the local camera.
     PrimaryComponentTick.bCanEverTick = true;
     PrimaryComponentTick.bStartWithTickEnabled = false;
     SetIsReplicatedByDefault(true);
@@ -79,22 +79,22 @@ void UVSWeaponComponent::StartFire()
     AVSCharacter* Pawn = Character();
     if (bFireHeld || !Pawn || !Pawn->IsLocallyControlled() || !Pawn->CanMatchCombat()) { return; }
     bFireHeld = true;
-    SendShot();
+    SendShot(false);
     // Semi-automatic weapons send one request per press; the press stays held
     // until release so a held button cannot fire again.
     if (bFireHeld && bAutomatic)
     {
-        GetWorld()->GetTimerManager().SetTimer(LocalFireTimer, this, &UVSWeaponComponent::SendShot, FireInterval, true);
+        SetComponentTickEnabled(true);
     }
 }
 
 void UVSWeaponComponent::StopFire()
 {
+    // Keep the cadence deadline across release and holster.
     bFireHeld = false;
-    if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(LocalFireTimer); }
 }
 
-void UVSWeaponComponent::SendShot()
+void UVSWeaponComponent::SendShot(bool bHeldRepeat)
 {
     AVSCharacter* Pawn = Character();
     if (!bFireHeld || !Pawn || !Pawn->IsLocallyControlled() || !Pawn->CanMatchCombat())
@@ -105,14 +105,23 @@ void UVSWeaponComponent::SendShot()
     // Held automatic fire waits through reloads and equip time; the server
     // independently rejects any request that arrives before it is ready.
     if (State.bReloading || State.Magazine <= 0 || !IsReadyLocally()) { return; }
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (!VSFireRequestRules::LocalPulseDue(Now, NextLocalFireTime, FireInterval, bHeldRepeat)) { return; }
+    NextLocalFireTime = VSFireRequestRules::NextDeadline(Now, NextLocalFireTime, FireInterval);
     // Zero is reserved; sequence never resets during the pawn's lifetime.
     if (++NextLocalShotId == 0) { ++NextLocalShotId; }
     const FVector Aim = Pawn->GetBaseAimRotation().Vector();
     // Predict with the same rule the server applies; the request carries only the
     // unmodified aim, never an offset.
-    const uint32 Index = VSRecoilRules::RegisterShot(LocalRecoil, RecoilTuning, GetWorld()->GetTimeSeconds());
-    LastPredictedShot = ResolveShot(NextLocalShotId, Index, Aim);
+    auto PredictedHeat = LocalRecoil;
+    const uint32 Index = VSRecoilRules::RegisterShot(PredictedHeat, RecoilTuning, Now);
+    const FVSShotSpread Prediction = ResolveShot(NextLocalShotId, Index, Aim);
+    const uint32 Before = State.ShotsFired;
     ServerRequestFire(NextLocalShotId, Pawn->GetPawnViewLocation(), Aim);
+    // A standalone game or listen host already knows the verdict synchronously.
+    if (Pawn->HasAuthority() && State.ShotsFired == Before) { return; }
+    LocalRecoil = PredictedHeat;
+    LastPredictedShot = Prediction;
     // Once per locally sent shot; replicated state never kicks the view again.
     ApplyViewKick(NextLocalShotId);
 }
@@ -174,8 +183,9 @@ void UVSWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
     if (!PC || !PC->IsLocalController() || (OutstandingViewKick.pitch == 0.0 && OutstandingViewKick.yaw == 0.0))
     {
         OutstandingViewKick = VSRecoilRules::Offset();
-        SetComponentTickEnabled(false);
+        if (!bAutomatic || !bFireHeld) { SetComponentTickEnabled(false); }
     }
+    if (bAutomatic && bFireHeld) { SendShot(true); }
 }
 
 float UVSWeaponComponent::GetCurrentSpreadDegrees() const
@@ -251,7 +261,7 @@ void UVSWeaponComponent::ServerRequestFire_Implementation(uint32 ShotId, FVector
     }
 
     // Current-position hit registration: no client victim, damage or rewind.
-    NextServerFireTime = FMath::Max(Now, NextServerFireTime) + FireInterval;
+    NextServerFireTime = VSFireRequestRules::NextDeadline(Now, NextServerFireTime, FireInterval);
     --State.Magazine;
     ++State.ShotsFired;
     // Recoil and spread come from server state, the shot id and the server's view of
@@ -385,7 +395,9 @@ bool UVSWeaponComponent::DevelopmentReset()
     State = FVSRifleState();
     State.Magazine = MagazineCapacity;
     State.Reserve = InitialReserve;
-    NextServerFireTime = 0.0;
+    NextLocalFireTime = NextServerFireTime = 0.0;
+    LocalRecoil = VSRecoilRules::State();
+    LastPredictedShot = FVSShotSpread();
     ServerRecoil = VSRecoilRules::State();
     LastServerShot = FVSShotSpread();
     // Preserve request history: old packets must not become valid after reset.

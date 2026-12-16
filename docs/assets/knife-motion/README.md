@@ -33,6 +33,14 @@ blender --background --factory-startup --threads 2 --python-exit-code 1 --python
 
 ## Local practice build
 
-The playtest imports this set under `/Game/Art/Characters/FPArms03/KnifeMotion` with the [local importer](../../../Art/Integration/KnifeMotion/import_motion.py). No original packages are replaced. The pilot importer still targets the older source files. The new hold curls the thumb around the far side of the handle and positions each of the four other fingers separately. Inspect uses a short tilt, with the forearm following the glove. It can be interrupted by either attack or a switch.
+The playtest imports this set under `/Game/Art/Characters/FPArms03/KnifeMotion` with the [local importer](../../../Art/Integration/KnifeMotion/import_motion.py). No original packages are replaced. The pilot importer still targets the older source files. The new hold curls the thumb around the far side of the handle and positions each of the four other fingers separately. The FEEL-01 revision uses the Articulated subfolder for Inspect, Slash and Stab. Each digit now has its own timing. The forearm carries the turn while the thumb stays behind the handle. The three baked actions limit the hand-forward to forearm angle to 27.5° measured on the rig. The game blends out of inspect over the first 72 ms of an attack.
+
+The importer checks [five bone positions](../../../Art/Source/Characters/FPArms03/KnifeMotion/checkpoints.json) at each attack marker and at two points during inspect. The frame numbers in this file start at zero. Regenerating the three FBXs also requires updating the expected source hashes. Existing Unreal assets must be explicitly reimported or versioned if the poses change.
+
+### Standalone graybox captures
+
+[Flip](flip.png) · [Inspect](inspect.png) · [Swing](swing.png) · [Stab](stab.png) · [Pistol feedback](pistol.png) · [First shot after reload](reload-return.png)
+
+The [FEEL-01 handoff](../../workstreams/feel-01-local.md) records the current playtest, profiling and limits.
 
 See the [local launch handoff](../../workstreams/k01-local-playtest.md) for the controls, practice target and test scope.

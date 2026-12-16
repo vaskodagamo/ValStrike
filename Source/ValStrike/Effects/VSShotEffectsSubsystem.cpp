@@ -1,6 +1,7 @@
 #include "VSShotEffectsSubsystem.h"
 
-#include "../Combat/VSRifleComponent.h"
+#include "../Combat/VSWeaponComponent.h"
+#include "../Combat/VSWeaponLoadoutComponent.h"
 #include "../VSCharacter.h"
 #include "../ValStrike.h"
 #include "Camera/PlayerCameraManager.h"
@@ -29,7 +30,7 @@ const FName UVSShotEffectsSubsystem::EffectsActorTag(TEXT("VSShotEffects"));
 
 namespace VSShotEffectsDetail
 {
-// UVSRifleComponent keeps Range private and unreplicated. The cosmetic trace
+// UVSWeaponComponent keeps Range private and unreplicated. The cosmetic trace
 // reads the weapon's own reflected property and applies the server's clamp;
 // this default is only used if that property is ever renamed.
 constexpr float DefaultWeaponRange = 10000.0f;
@@ -222,20 +223,21 @@ void UVSShotEffectsSubsystem::ObserveCharacters(double Now)
         if (!IsValid(Pawn) || !Pawn->HasActorBegunPlay()) { continue; }
         // Each weapon component has its own accepted-shot counter and cache, so a
         // new pawn, rejoin or relevancy return starts from a fresh baseline.
-        // Pistol handoff: observe its component's counter the same way here.
-        if (const UVSRifleComponent* Rifle = Pawn->GetRifleComponent())
+        for (const EVSWeaponSlot Slot : {EVSWeaponSlot::Rifle, EVSWeaponSlot::Pistol})
         {
-            FShotWatch& Watch = Watches.FindOrAdd(TWeakObjectPtr<const UActorComponent>(Rifle));
+            const UVSWeaponComponent* Weapon = Pawn->GetWeapon(Slot);
+            if (!Weapon) { continue; }
+            FShotWatch& Watch = Watches.FindOrAdd(TWeakObjectPtr<const UActorComponent>(Weapon));
             const bool bLocalShooter = Pawn->IsLocallyControlled();
             if (bLocalShooter)
             {
                 // Note before observing: a listen host accepts its own shot in the same frame.
-                const FVSShotSpread& Predicted = Rifle->GetLastPredictedShot();
+                const FVSShotSpread& Predicted = Weapon->GetLastPredictedShot();
                 Watch.Predicted.Expire(Now, VSShotEffectsDetail::PredictionHorizon);
                 Watch.Predicted.Note(Predicted.ShotId, Predicted.Direction, Now);
             }
             const VSShotEffects::Decision Decision =
-                Watch.Counter.Observe(Rifle->GetState().ShotsFired, Now, Rifle->GetFireInterval());
+                Watch.Counter.Observe(Weapon->GetState().ShotsFired, Now, Weapon->GetFireInterval());
             if (Decision.baseline) { ++Stats.Baselines; }
             if (Decision.spawn)
             {
@@ -244,14 +246,14 @@ void UVSShotEffectsSubsystem::ObserveCharacters(double Now)
                 const bool bPrediction = bLocalShooter && Watch.Predicted.Take(Decision.shots, PredictedDirection)
                     && PredictedDirection.IsNormalized();
                 // Only a server keeps a resolved shot; on remote clients its id stays 0.
-                const FVSShotSpread& Server = Rifle->GetLastServerShot();
+                const FVSShotSpread& Server = Weapon->GetLastServerShot();
                 const bool bServer = Server.ShotId != 0 && Server.ShotId != Watch.LastServerShotId
                     && Server.Direction.IsNormalized();
                 const VSShotEffects::DirectionSource Source = VSShotEffects::ChooseDirection(bLocalShooter, bPrediction, bServer);
                 if (bServer) { Watch.LastServerShotId = Server.ShotId; }
                 const FVector ShotDirection = Source == VSShotEffects::DirectionSource::Predicted ? PredictedDirection
                     : Source == VSShotEffects::DirectionSource::Server ? Server.Direction : FVector::ZeroVector;
-                SpawnShotEffect(*Pawn, *Rifle, Decision.shots, Source, ShotDirection, Now);
+                SpawnShotEffect(*Pawn, *Weapon, Decision.shots, Source, ShotDirection, Now);
             }
         }
     }
@@ -265,7 +267,7 @@ FVector UVSShotEffectsSubsystem::TracerOrigin(const AVSCharacter& Shooter, bool 
     const FRotator& Aim, bool& bOutMuzzle, const USceneComponent*& OutMuzzle) const
 {
     // Read-only lookup of whichever visible weapon mesh exposes a Muzzle socket
-    // (the R01 presentation, later a pistol). Owner visibility flags select the
+    // (rifle or pistol). Owner visibility flags select the
     // first-person or world mesh this client actually renders.
     TInlineComponentArray<UMeshComponent*> Meshes(&Shooter);
     for (const UMeshComponent* Mesh : Meshes)
