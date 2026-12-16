@@ -61,6 +61,10 @@ private:
     FString MapKey;
     FString ModeKey;
     int32 LastPlayers = 0;
+#if PLATFORM_MAC
+    void* MatchActivity = nullptr;
+    void SetMatchActivity(bool bOccupied);
+#endif
     bool bExitRequested = false;
 
     ValStrike::Server::MatchRecord Record;

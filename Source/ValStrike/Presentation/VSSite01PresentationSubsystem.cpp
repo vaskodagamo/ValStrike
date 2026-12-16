@@ -97,10 +97,8 @@ void UVSSite01PresentationSubsystem::OnWorldBeginPlay(UWorld& World)
     }
 
     UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-    UMaterialInterface* Trim = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Environment/Materials/M_VS_Trim.M_VS_Trim"));
-    UMaterialInterface* Accent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Environment/Materials/M_VS_Accent.M_VS_Accent"));
     UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-    if (!Cube || !Trim || !Accent || !Paint)
+    if (!Cube || !Paint)
     {
         UE_LOG(LogValStrike, Warning, TEXT("Switchyard markings unavailable. Check the environment kit."));
         return;
@@ -118,8 +116,12 @@ void UVSSite01PresentationSubsystem::OnWorldBeginPlay(UWorld& World)
     Owner->AddInstanceComponent(Root);
     Root->RegisterComponent();
 
-    const auto Batch = [&](UMaterialInterface* Material)
+    // The existing environment finishes lack instanced-mesh permutations.
+    // Match their sRGB palette on the engine's instance-compatible material.
+    const auto Batch = [&](FColor Color)
     {
+        auto* Material = UMaterialInstanceDynamic::Create(Paint, Owner);
+        Material->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Color));
         auto* Component = NewObject<UInstancedStaticMeshComponent>(Owner);
         ConfigureMarking(*Owner, Component);
         Component->SetStaticMesh(Cube);
@@ -127,11 +129,9 @@ void UVSSite01PresentationSubsystem::OnWorldBeginPlay(UWorld& World)
         return Component;
     };
     const FColor Cream(240, 232, 213);
-    UMaterialInstanceDynamic* Enamel = UMaterialInstanceDynamic::Create(Paint, Owner);
-    Enamel->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Cream));
-    auto* Ink = Batch(Trim);
-    auto* Ivory = Batch(Enamel);
-    auto* Amber = Batch(Accent);
+    auto* Ink = Batch(FColor(48, 60, 65));
+    auto* Ivory = Batch(Cream);
+    auto* Amber = Batch(FColor(211, 155, 88));
 
     const FSwitchyardFace Service{{2549, 1725, 250}, FRotator::ZeroRotator};
     const FSwitchyardFace Site{{1749, -260, 286}, FRotator::ZeroRotator};

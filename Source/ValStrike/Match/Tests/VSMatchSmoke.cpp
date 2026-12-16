@@ -773,6 +773,11 @@ private:
         auto* PC = Cast<AVSMatchPlayerController>(World->GetFirstPlayerController());
         const auto* PS = PC ? PC->GetPlayerState<AVSMatchPlayerState>() : nullptr;
         if (!PC || !PC->IsLocalController() || !PS || !PS->ConnectionId || !PS->TeamId || !D || !GS->Match.bReady) { return; }
+        if (!NameRequested)
+        {
+            PC->SetName(TEXT("VSMatch") + Role.Left(1).ToUpper() + Role.Mid(1));
+            NameRequested = true;
+        }
         const auto& M = GS->Match;
         const FVSMatchHUDData HUD = PC->GetMatchHUDData();
         auto* P = Cast<AVSCharacter>(PC->GetPawn());
@@ -818,6 +823,7 @@ private:
         if (D->Stage == DropCarrier && Live && Active && HUD.bLocalCarrier && !LateTravelRequested)
         {
             DepartedId = PS->ConnectionId;
+            NameRequested = false;
             LateTravelRequested = true;
             ReturnAt = FPlatformTime::Seconds() + 2.5;
             PC->DisconnectFromServer();

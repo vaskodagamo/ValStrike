@@ -1,5 +1,9 @@
 #include "VSServerSubsystem.h"
 
+#if PLATFORM_MAC
+#include <Foundation/NSProcessInfo.h>
+#endif
+
 #include "../Match/VSMatchGameMode.h"
 #include "../ValStrike.h"
 #include "Engine/GameInstance.h"
@@ -137,8 +141,31 @@ void UVSServerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     if (!Parsed.Ok) { Fail(VSServerApi::ExitInvalidLaunch, VSServerToUnreal(Parsed.Error)); }
 }
 
+#if PLATFORM_MAC
+void UVSServerSubsystem::SetMatchActivity(bool bOccupied)
+{
+    // Match the system timer precision to the live simulation. The server still
+    // sleeps between ticks. Release the activity when the final client leaves.
+    if (bOccupied && !MatchActivity)
+    {
+        MatchActivity = [[[NSProcessInfo processInfo] beginActivityWithOptions:
+            (NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical)
+            reason:@"ValStrike live match timing"] retain];
+    }
+    else if (!bOccupied && MatchActivity)
+    {
+        [[NSProcessInfo processInfo] endActivity:(id)MatchActivity];
+        [(id)MatchActivity release];
+        MatchActivity = nullptr;
+    }
+}
+#endif
+
 void UVSServerSubsystem::Deinitialize()
 {
+#if PLATFORM_MAC
+    SetMatchActivity(false);
+#endif
     FTSTicker::RemoveTicker(TickHandle);
     FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
     Super::Deinitialize();
@@ -218,6 +245,9 @@ bool UVSServerSubsystem::TickServer(float DeltaSeconds)
     if (Players != LastPlayers)
     {
         UE_LOG(LogValStrike, Display, TEXT("VSSERVER_PLAYERS count=%d at_ms=%lld"), Players, static_cast<int64>(Now));
+#if PLATFORM_MAC
+        SetMatchActivity(Players > 0);
+#endif
         LastPlayers = Players;
         Apply(Lifecycle->ObservePlayers(Now, Players));
     }
