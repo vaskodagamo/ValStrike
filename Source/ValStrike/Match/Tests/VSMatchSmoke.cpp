@@ -670,7 +670,9 @@ private:
                 int32 Lane = 0;
                 for (auto* PC : Players)
                 {
-                    if (!Place(PC, Site + FVector(-300, -330 + 220 * Lane++, 0))) { Finish(TEXT("motion_position")); return; }
+                    const bool RearView = State(PC)->GetPlayerName() == TEXT("VSMatchDriver");
+                    const FVector Position = RearView ? FVector(-490, -140, 0) : FVector(-175, -295 + 265 * Lane++, 0);
+                    if (!Place(PC, Site + Position)) { Finish(TEXT("motion_position")); return; }
                 }
                 Stage(D, Motion, Now);
             }
@@ -821,7 +823,7 @@ private:
             PC->DisconnectFromServer();
             return;
         }
-        if (LateTravelRequested && PS->ConnectionId != DepartedId && Active && !PS->bParticipating && HUD.bSpectating)
+        if (LateTravelRequested && PS->ConnectionId != DepartedId && (Active || Planted) && !PS->bParticipating && HUD.bSpectating)
         {
             // The other players already switched back after a cancelled action.
             // A new connection must adopt that history without a stale pose.
